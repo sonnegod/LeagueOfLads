@@ -43,7 +43,8 @@ export default function InhouseActivityProvider({children}) {
     window.addEventListener('inhouses:changed',read);document.addEventListener('visibilitychange',read);
     return()=>{controller.abort();clearInterval(timer);window.removeEventListener('inhouses:changed',read);document.removeEventListener('visibilitychange',read);};
   },[ownerId]);
-  useInhouseReadyAlert(enabled && playerState?.ownerId === ownerId ? playerState.readyCheck : null);
+  const ownActivity = enabled && playerState?.ownerId === ownerId ? playerState : null;
+  useInhouseReadyAlert(ownActivity?.readyCheck, ownActivity?.queued);
 
   useEffect(() => {
     if (!enabled) {load.current = () => {}; return;}

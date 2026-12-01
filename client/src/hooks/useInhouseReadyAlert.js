@@ -1,8 +1,22 @@
-import {useEffect} from 'react';
+import {useEffect, useRef} from 'react';
+import {prepareInhouseReadySound, playInhouseReadySound, stopInhouseReadySound} from '../utils/inhouseReadySound';
 
 // Use the existing activity feed: no notification permission or extra connection.
-export function useInhouseReadyAlert(readyCheck) {
+export function useInhouseReadyAlert(readyCheck, queued = false) {
   const gameId = readyCheck?.gameId, deadline = readyCheck?.deadline;
+  const sounded = useRef(null);
+  useEffect(() => {
+    if (!queued) return;
+    const unlock = () => { void prepareInhouseReadySound(); };
+    document.addEventListener('click', unlock, true); document.addEventListener('keydown', unlock, true);
+    return () => { document.removeEventListener('click', unlock, true); document.removeEventListener('keydown', unlock, true); };
+  }, [queued]);
+  useEffect(() => {
+    if (!gameId || !(deadline > Date.now()) || sounded.current === gameId) return;
+    let active = true;
+    void playInhouseReadySound({isCurrent: () => active && deadline > Date.now()}).then(played => { if (played) sounded.current = gameId; });
+    return () => { active = false; stopInhouseReadySound(); };
+  }, [gameId, deadline]);
   useEffect(() => {
     const remaining = deadline - Date.now();
     if (!gameId || !(remaining > 0)) return;
@@ -33,6 +47,7 @@ export function useInhouseReadyAlert(readyCheck) {
       : window.setInterval(() => {lit = !lit; paint();}, 750);
     function clear() {
       active = false; image.onload = null; window.clearInterval(timer);
+      stopInhouseReadySound();
       icon.remove(); document.title = title;
     }
     const expiry = window.setTimeout(clear, remaining);

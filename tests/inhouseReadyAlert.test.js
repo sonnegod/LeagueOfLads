@@ -4,11 +4,56 @@ import express from 'express';
 import {InhouseStore} from '../inhouses/store.js';
 import {createInhouseRoutes} from '../routes/inhouseRoutes.js';
 import {inhouseFixture, inhousePreviewAdmin} from './helpers/inhouseFixture.js';
+import {createReadySound} from '../client/src/utils/inhouseReadySound.js';
+
+function soundFixture() {
+  const calls = { contexts: 0, fetches: 0, decodes: 0, starts: 0, stops: 0, disconnects: 0 };
+  let enabled = true, blocked = false;
+  const context = { state: 'suspended', destination: {}, async resume() { if (blocked) throw Error('Autoplay blocked'); this.state = 'running'; },
+    async decodeAudioData() { calls.decodes++; return {}; },
+    createBufferSource: () => ({ connect() {}, start() { calls.starts++; }, stop() { calls.stops++; }, disconnect() { calls.disconnects++; } }),
+    createGain: () => ({ gain: {}, connect() {}, disconnect() { calls.disconnects++; } }),
+  };
+  const sound = createReadySound({ createContext: () => { calls.contexts++; return context; },
+    fetchImpl: async () => { calls.fetches++; return { ok: true, arrayBuffer: async () => new ArrayBuffer(1) }; }, enabled: () => enabled });
+  return { sound, context, calls, mute: () => { enabled = false; sound.stop(); }, block: () => { blocked = true; } };
+}
+
+test('ready audio shares a single decoded clip/context and cancels when confirmation or mute arrives', async () => {
+  const f = soundFixture();
+  assert.equal(await f.sound.prepare(), true);
+  assert.equal(f.calls.starts, 0, 'Queue interaction unlocks audio silently');
+  assert.equal(await f.sound.play(), true); assert.equal(f.calls.starts, 1);
+  f.sound.stop(); assert.equal(f.calls.stops, 1);
+  assert.equal(await f.sound.play(), true);
+  assert.equal(f.calls.contexts, 1); assert.equal(f.calls.fetches, 1); assert.equal(f.calls.decodes, 1);
+  f.mute(); assert.equal(await f.sound.play(), false); assert.equal(f.calls.starts, 2);
+  assert.equal(f.calls.stops, 2);
+});
+
+test('a late sound download cannot ring after the ready check was cancelled or expired', async () => {
+  const f = soundFixture(); let finish;
+  f.context.decodeAudioData = () => new Promise(resolve => { finish = resolve; });
+  const pending = f.sound.play();
+  while (!finish) await new Promise(resolve => setImmediate(resolve));
+  f.sound.stop(); finish({});
+  assert.equal(await pending, false); assert.equal(f.calls.starts, 0);
+  assert.equal(await f.sound.play({isCurrent: () => false}), false, 'The deadline is checked after audio loads');
+  assert.equal(f.calls.starts, 0);
+});
+
+test('unsupported or blocked audio fails quietly and does not break ready notifications', async () => {
+  const f = soundFixture(); f.block();
+  assert.equal(await f.sound.play(), false); assert.equal(f.calls.starts, 0);
+  const unsupported = createReadySound({createContext: () => null, fetchImpl: () => { throw Error('Should not fetch'); }, enabled: () => true});
+  assert.equal(await unsupported.play(), false);
+});
 
 test('ready alerts follow authenticated queue reservations, confirmation, cancellation and reconnects over the shared stream', {timeout: 10000}, async () => {
   const f = inhouseFixture(), routes = createInhouseRoutes({store: f.store, api: {}, requireAdmin: inhousePreviewAdmin});
   const abort = new AbortController(); let server;
   try {
+    for (let id = 1; id <= 10; id++) f.db.prepare('INSERT INTO InhouseVouches VALUES(?,?,?)').run(id, f.clock(), 99);
     f.join(1);
     const app = express(); app.use(express.json());
     app.use((req, res, next) => {

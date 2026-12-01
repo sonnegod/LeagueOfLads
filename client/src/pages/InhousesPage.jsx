@@ -10,6 +10,7 @@ import InhouseChat from '../components/InhouseChat';
 import InhouseAccessPanel from '../components/InhouseAccessPanel';
 import {useInhouseActivity} from '../context/inhouseActivity';
 import {inhouseStatus, inhouseRating, inhouseRoles, inhouseCalibration} from '../utils/inhouseDisplay';
+import {prepareInhouseReadySound} from '../utils/inhouseReadySound';
 import './InhousesPage.css';
 
 function QueuePanel({profile, queued, busy, configured, eligible, run, onSettings}) {
@@ -21,7 +22,7 @@ function QueuePanel({profile, queued, busy, configured, eligible, run, onSetting
       <div className="inhouse-actions">{queued ? <button disabled={busy} onClick={() => run('/inhouses/queue', 'DELETE')}>Leave queue</button>
         : <button className="inhouse-primary" disabled={busy || !configured}
           aria-describedby={locked ? noticeId : undefined}
-          onClick={() => run('/inhouses/queue', 'POST', {roles: profile.roles, offRole: profile.offRole})}>Join queue</button>}</div>
+          onClick={() => { void prepareInhouseReadySound(); run('/inhouses/queue', 'POST', {roles: profile.roles, offRole: profile.offRole}); }}>Join queue</button>}</div>
     </div>
     {locked && <div className="inhouse-vouch-overlay"><div id={noticeId} className="inhouse-vouch-window" role="status">
       <strong>Vouch required</strong><p>Reach out to an admin or community manager to be vouched before joining the queue.</p>

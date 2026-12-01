@@ -42,6 +42,13 @@
 .inhouse-page-heading .inhouse-tabs { margin:0 0 0 auto; flex:none; align-self:flex-start; justify-content:flex-end; width:auto; max-width:100%; padding:.2rem; }
 .content .inhouses-page .inhouse-tabs .ui-tab { padding:.4rem .8rem !important; min-height:32px; }
 .inhouse-player-settings { max-width:680px; }
+.inhouse-sound-settings { margin-top:20px; padding-top:16px; border-top:1px solid #334155; }
+.inhouse-sound-settings p { margin-bottom:0; }
+.inhouse-sound-volume { display:grid; gap:8px; margin-top:16px; max-width:360px; }
+.inhouse-sound-volume > span { display:flex; justify-content:space-between; gap:12px; font-size:.85rem; }
+.inhouse-sound-volume output { color:#94a3b8; font-variant-numeric:tabular-nums; }
+.inhouse-sound-volume input[type=range] { width:100%; accent-color:#60a5fa; padding:0; cursor:pointer; }
+.inhouse-sound-volume input:disabled { opacity:.5; cursor:default; }
 .inhouse-role-dialog {
   box-sizing:border-box; width:min(520px,calc(100vw - 2rem)); max-height:calc(100dvh - 2rem);
   margin:auto; padding:1.75rem; border:1px solid #475569; border-radius:16px;

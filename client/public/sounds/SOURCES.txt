@@ -1,0 +1,5 @@
+inhouse-match-ready.mp3
+Dota 2 match-ready notification (match_ready_no_focus), Valve.
+Source: https://dota2.fandom.com/wiki/File:Ui_stingers_match_ready_no_focus.mp3
+Downloaded from: https://static.wikia.nocookie.net/dota2_gamepedia/images/3/37/Ui_stingers_match_ready_no_focus.mp3
+Used for the inhouse queue ready-check notification.
