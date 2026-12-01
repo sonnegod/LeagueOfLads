@@ -4,7 +4,17 @@ import {normalizeLeagueRules} from '../../../config/leagueRules.js';
 import TiebreakerInfo from './TiebreakerInfo';
 import LeagueTeamRosterPreview from './LeagueTeamRosterPreview';
 import { useReport } from './PerformanceUI';
+import {qualificationStyle} from '../utils/qualificationStyle';
+import '../styles/qualification.css';
 import './CurrentLeaderboardTable.css';
+
+const qualificationKey=[
+  ['upper','UB','Upper bracket'],
+  ['tiebreaker-upper','UB Tiebreaker','Upper bracket tiebreaker'],
+  ['lower','LB','Lower bracket'],
+  ['tiebreaker-lower','LB Tiebreaker','Lower bracket tiebreaker'],
+  ['eliminated','ELIM','Eliminated'],
+];
 
 export default function CurrentLeagueSeries({ leagueId }) {
   const resultsRevision=useMatchResultsRevision();
@@ -23,11 +33,16 @@ export default function CurrentLeagueSeries({ leagueId }) {
   const motionLayer = useRef(null);
   const motionClones = useRef([]);
   const originalCards = useRef(new Map());
+  const keyNode = useRef(null);
+  const originalKey = useRef(null);
+  const keyMotion = useRef(null);
+  const keyStart = useRef(null);
 
   useEffect(() => () => {
     clearTimeout(closeTimer.current);
     cardAnimation.current?.cancel();
     clearMotionClones(motionClones);
+    clearKeyMotion(keyMotion);
   }, []);
 
   useEffect(() => {
@@ -53,6 +68,16 @@ export default function CurrentLeagueSeries({ leagueId }) {
   const showMatrix = matrixPhase === 'open' && selectedGroup?.GroupId === selectedGroupId;
 
   useLayoutEffect(() => {
+    if(matrixPhase==='closed')clearKeyMotion(keyMotion);
+    if(matrixPhase==='open'&&keyStart.current&&keyNode.current&&selectedCardSize){
+      const start=keyStart.current;keyStart.current=null;
+      const workspace=keyNode.current.closest('.leaderboard-workspace');
+      const card=cardNodes.current.get(selectedGroupId);
+      if(workspace&&card&&motionLayer.current){
+        const target=compactKeyTarget(card,selectedCardSize.width,workspace,motionLayer.current);
+        animateKey(keyNode.current,target,motionLayer.current,workspace,workspace.getBoundingClientRect(),keyMotion,start,true);
+      }
+    }
     const previous = movingCard.current;
     movingCard.current = null;
     if (!previous || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -73,12 +98,15 @@ export default function CurrentLeagueSeries({ leagueId }) {
       ],
       { duration: 820, easing: 'cubic-bezier(.4, 0, .2, 1)', fill: 'backwards' }
     );
-  }, [matrixPhase, selectedGroupId]);
+  }, [matrixPhase, selectedGroupId,selectedCardSize]);
 
   function toggleMatrix(groupId, event) {
     const workspace = event.currentTarget.closest('.leaderboard-workspace');
     const workspaceRect = workspace?.getBoundingClientRect();
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const keyFrom=!reduceMotion&&keyNode.current&&workspaceRect
+      ?captureKeyLayout(keyMotion.current?.frame||keyNode.current,workspaceRect):null;
+    clearKeyMotion(keyMotion);
 
     if (selectedGroupId === groupId && matrixPhase === 'open') {
       cardAnimation.current?.cancel();
@@ -88,6 +116,9 @@ export default function CurrentLeagueSeries({ leagueId }) {
       const selectedRect = selectedCard?.getBoundingClientRect();
       const originalRect = originalCards.current.get(groupId);
       if (!reduceMotion && selectedCard && selectedRect && originalRect && workspaceRect) {
+        if(keyNode.current&&originalKey.current&&motionLayer.current){
+          animateKey(keyNode.current,originalKey.current,motionLayer.current,workspace,workspaceRect,keyMotion,keyFrom);
+        }
         const targetLeft = workspaceRect.left + originalRect.left;
         const targetTop = workspaceRect.top + originalRect.top;
         cardAnimation.current = selectedCard.animate(
@@ -132,6 +163,7 @@ export default function CurrentLeagueSeries({ leagueId }) {
         setMatrixPhase('closed');
       }, reduceMotion ? 0 : 840);
     } else {
+      keyStart.current=keyFrom;
       clearTimeout(closeTimer.current);
       clearMotionClones(motionClones);
       cardAnimation.current?.cancel();
@@ -148,6 +180,11 @@ export default function CurrentLeagueSeries({ leagueId }) {
         setSelectedCardSize({ width, height });
       }
       if (workspaceRect) {
+        if(keyNode.current){
+          const rect=keyNode.current.getBoundingClientRect();
+          originalKey.current={left:rect.left-workspaceRect.left,top:rect.top-workspaceRect.top,
+            width:rect.width,workspaceHeight:workspaceRect.height};
+        }
         originalCards.current = new Map(
           [...cardNodes.current].map(([id, node]) => {
             const rect = node.getBoundingClientRect();
@@ -189,10 +226,12 @@ export default function CurrentLeagueSeries({ leagueId }) {
 
   return (
     <div className={`leaderboard-workspace${showMatrix ? ' is-expanded' : ''}${matrixPhase === 'closing' ? ' is-closing' : ''}`}>
+      <div className="leaderboard-group-column" style={selectedCardSize?{'--leaderboard-card-start-width':`${selectedCardSize.width}px`}:undefined}>
       <div className="leaderboard-groups">
         {loading && <div className="leaderboard-loading">Loading leaderboard...</div>}
         {groups.map(group => {
           const isSelected = matrixPhase !== 'closed' && selectedGroupId === group.GroupId;
+          const pools=normalizeLeagueRules(group.rules||{}).QualificationPlan?.tiebreakers||[];
 
           return (
             <section
@@ -238,30 +277,39 @@ export default function CurrentLeagueSeries({ leagueId }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {group.groupTeams.map(team => (
+                    {group.groupTeams.map(team => {
+                      const pool=pools.find(pool=>pool.id===team.TiebreakerId);
+                      const kind=qualificationStyle(team.Qualification,pool);
+                      return (
                       <tr
                         key={teamKey(team)}
                         className={team.Qualification
-                          ? `leaderboard-qualification-${team.Qualification}`
+                          ? `leaderboard-qualification-${kind} qualification-${kind}`
                           : undefined}
                       >
                         <th scope="row">
                           <LeagueTeamRosterPreview team={team} roster={rosters.get(teamKey(team))}
                             report={rosterReport} onRequest={() => setRostersRequested(true)} />
                           {team.TiebreakerName&&<small className="leaderboard-tiebreaker-name"><span>{team.TiebreakerName}</span>
-                            {normalizeLeagueRules(group.rules||{}).QualificationPlan?.tiebreakers.filter(pool=>pool.id===team.TiebreakerId)
-                              .map(pool=><TiebreakerInfo key={pool.id} pool={pool}/>)}</small>}
+                            {pool&&<TiebreakerInfo pool={pool}/>}</small>}
                         </th>
                         <td>{team.Wins}</td>
                         <td>{team.Losses}</td>
                         <td>{team.Score}</td>
                       </tr>
-                    ))}
+                    );})}
                   </tbody>
               </table>
             </section>
           );
         })}
+      </div>
+      {groups.length>0&&<ul ref={keyNode} className="leaderboard-qualification-key" aria-label="Group qualification color key">
+        {qualificationKey.map(([kind,label,description])=><li key={kind} className={`qualification-${kind}`}>
+          <span className="leaderboard-qualification-swatch" aria-hidden="true"/>
+          <abbr title={description}>{label}</abbr>
+        </li>)}
+      </ul>}
       </div>
       {selectedGroup && (
         <div className="leaderboard-matrix-stage" aria-hidden={!showMatrix}>
@@ -280,6 +328,67 @@ export default function CurrentLeagueSeries({ leagueId }) {
       <div ref={motionLayer} className="leaderboard-motion-layer" aria-hidden="true" />
     </div>
   );
+}
+
+function clearKeyMotion(ref) {
+  if(!ref.current)return;
+  const {frame,animations,key,visibility}=ref.current;
+  animations.forEach(animation=>animation.cancel());
+  frame.remove();
+  key.style.visibility=visibility;
+  ref.current=null;
+}
+
+function captureKeyLayout(key,workspaceRect) {
+  return {rect:key.getBoundingClientRect(),workspaceHeight:workspaceRect.height,
+    swatches:[...key.querySelectorAll('.leaderboard-qualification-swatch')].map(node=>node.getBoundingClientRect())};
+}
+
+function compactKeyTarget(card,startWidth,workspace,layer) {
+  const stacked=window.matchMedia('(max-width:950px)').matches;
+  const probe=document.createElement('div');
+  Object.assign(probe.style,{position:'absolute',visibility:'hidden',width:stacked?'100cqw':'var(--leaderboard-rail-width)',maxWidth:`${startWidth}px`});
+  layer.appendChild(probe);const width=probe.getBoundingClientRect().width;probe.remove();
+  const clone=card.cloneNode(true);
+  Object.assign(clone.style,{position:'absolute',visibility:'hidden',width:`${width}px`,height:'auto',minHeight:'0',transform:'none'});
+  layer.appendChild(clone);const height=clone.getBoundingClientRect().height;clone.remove();
+  const matrixHeight=workspace.querySelector('.leaderboard-h2h-panel')?.getBoundingClientRect().height||0;
+  return {left:0,top:height+14,width,
+    workspaceHeight:keyHeight=>stacked?height+14+keyHeight+16+matrixHeight:Math.max(height+14+keyHeight,matrixHeight)};
+}
+
+function animateKey(key,target,layer,workspace,workspaceRect,ref,from=null,cleanupOnFinish=false) {
+  const start=from?.rect||key.getBoundingClientRect();
+  const starts=from?.swatches||[...key.querySelectorAll('.leaderboard-qualification-swatch')].map(node=>node.getBoundingClientRect());
+  const frame=document.createElement('div');
+  frame.className='leaderboard-key-motion';
+  frame.setAttribute('aria-hidden','true');frame.setAttribute('inert','');
+  Object.assign(frame.style,{left:`${target.left}px`,top:`${target.top}px`,width:`${target.width}px`});
+  const clone=key.cloneNode(true);
+  Object.assign(clone.style,{width:`${target.width}px`,margin:'0',border:'0',background:'transparent'});
+  frame.appendChild(clone);layer.appendChild(frame);
+  const end=frame.getBoundingClientRect();
+  const items=[...clone.children];
+  const swatches=items.map(item=>item.querySelector('.leaderboard-qualification-swatch').getBoundingClientRect());
+  const options={duration:820,easing:'cubic-bezier(.4, 0, .2, 1)',fill:'forwards'};
+  const animations=[frame.animate([
+    {left:`${start.left-workspaceRect.left}px`,top:`${start.top-workspaceRect.top}px`,width:`${start.width}px`,height:`${start.height}px`},
+    {left:`${target.left}px`,top:`${target.top}px`,width:`${target.width}px`,height:`${end.height}px`},
+  ],options)];
+  // Keep labels at their final width and move each swatch/label pair separately,
+  // so the bar can expand without stretching text or repeatedly wrapping it.
+  items.forEach((item,index)=>{
+    const swatch=swatches[index];
+    const x=starts[index].left-start.left-(swatch.left-end.left);
+    const y=starts[index].top-start.top-(swatch.top-end.top);
+    animations.push(item.animate([{transform:`translate(${x}px,${y}px)`},{transform:'translate(0,0)'}],options));
+  });
+  const targetHeight=typeof target.workspaceHeight==='function'?target.workspaceHeight(end.height):target.workspaceHeight;
+  animations.push(workspace.animate([{height:`${from?.workspaceHeight??workspaceRect.height}px`},{height:`${targetHeight}px`}],options));
+  const motion={frame,animations,key,visibility:key.style.visibility};
+  ref.current=motion;
+  key.style.visibility='hidden';
+  if(cleanupOnFinish)animations[0].onfinish=()=>{if(ref.current===motion)clearKeyMotion(ref);};
 }
 
 function createMotionClone(card, position, layer) {

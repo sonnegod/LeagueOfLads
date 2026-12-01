@@ -1,53 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
+import {mapStructures,playerPositionToPercent} from '../utils/dotaMapGeometry';
 
-const MINIMAP_SRC = '/maps/dota_minimap.png';
-const MARKER_STORAGE_KEY = 'leagueOfLadsDotaMapMarkerPositions';
-const MAP_WORLD_MIN = -8200;
-const MAP_WORLD_MAX = 8200;
-const PLAYER_MAP_SCALE_X = 0.78;
-const PLAYER_MAP_SCALE_Y = 0.78;
-const PLAYER_MAP_OFFSET_X = 0;
-const PLAYER_MAP_OFFSET_Y = 0;
-
-const towerMarkers = [
-  { side: 'radiant', bit: 0, label: 'Radiant Top T1', x: 19.9, y: 38.5 },
-  { side: 'radiant', bit: 1, label: 'Radiant Top T2', x: 19.3, y: 54.5 },
-  { side: 'radiant', bit: 2, label: 'Radiant Top T3', x: 18.7, y: 64.9 },
-  { side: 'radiant', bit: 3, label: 'Radiant Mid T1', x: 43.8, y: 54.8 },
-  { side: 'radiant', bit: 4, label: 'Radiant Mid T2', x: 34.8, y: 63.3 },
-  { side: 'radiant', bit: 5, label: 'Radiant Mid T3', x: 28.2, y: 68.3 },
-  { side: 'radiant', bit: 6, label: 'Radiant Bot T1', x: 75.5, y: 77.4 },
-  { side: 'radiant', bit: 7, label: 'Radiant Bot T2', x: 48.5, y: 79 },
-  { side: 'radiant', bit: 8, label: 'Radiant Bot T3', x: 32.4, y: 77.9 },
-  { side: 'radiant', bit: 9, label: 'Radiant Ancient Tower 1', x: 22.6, y: 72.2 },
-  { side: 'radiant', bit: 10, label: 'Radiant Ancient Tower 2', x: 24.9, y: 74.3 },
-  { side: 'dire', bit: 0, label: 'Dire Top T1', x: 24.6, y: 21.5 },
-  { side: 'dire', bit: 1, label: 'Dire Top T2', x: 50.1, y: 20.5 },
-  { side: 'dire', bit: 2, label: 'Dire Top T3', x: 66.2, y: 21.9 },
-  { side: 'dire', bit: 3, label: 'Dire Mid T1', x: 54.4, y: 44.8 },
-  { side: 'dire', bit: 4, label: 'Dire Mid T2', x: 64, y: 37.2 },
-  { side: 'dire', bit: 5, label: 'Dire Mid T3', x: 70.5, y: 32 },
-  { side: 'dire', bit: 6, label: 'Dire Bot T1', x: 79.8, y: 58.6 },
-  { side: 'dire', bit: 7, label: 'Dire Bot T2', x: 80.7, y: 46.6 },
-  { side: 'dire', bit: 8, label: 'Dire Bot T3', x: 81.2, y: 35.3 },
-  { side: 'dire', bit: 9, label: 'Dire Ancient Tower 1', x: 75.2, y: 25.6 },
-  { side: 'dire', bit: 10, label: 'Dire Ancient Tower 2', x: 77.6, y: 27.3 },
-];
-
-const barracksMarkers = [
-  { side: 'radiant', bit: 0, label: 'Radiant Top Melee Barracks', x: 17.3, y: 67.5 },
-  { side: 'radiant', bit: 1, label: 'Radiant Top Ranged Barracks', x: 20.3, y: 67.6 },
-  { side: 'radiant', bit: 2, label: 'Radiant Mid Melee Barracks', x: 25.6, y: 68.9 },
-  { side: 'radiant', bit: 3, label: 'Radiant Mid Ranged Barracks', x: 27.8, y: 71.2 },
-  { side: 'radiant', bit: 4, label: 'Radiant Bot Melee Barracks', x: 30.1, y: 79.6 },
-  { side: 'radiant', bit: 5, label: 'Radiant Bot Ranged Barracks', x: 30, y: 76.4 },
-  { side: 'dire', bit: 0, label: 'Dire Top Melee Barracks', x: 68.7, y: 20.7 },
-  { side: 'dire', bit: 1, label: 'Dire Top Ranged Barracks', x: 68.8, y: 23.4 },
-  { side: 'dire', bit: 2, label: 'Dire Mid Melee Barracks', x: 73.7, y: 30.6 },
-  { side: 'dire', bit: 3, label: 'Dire Mid Ranged Barracks', x: 71.5, y: 28.5 },
-  { side: 'dire', bit: 4, label: 'Dire Bot Melee Barracks', x: 82.6, y: 32.5 },
-  { side: 'dire', bit: 5, label: 'Dire Bot Ranged Barracks', x: 79.2, y: 32.4 },
-];
+const MINIMAP_SRC = '/maps/dota_minimap.png?v=7.42';
+const MARKER_STORAGE_KEY = 'leagueOfLadsDotaMapMarkerPositions:7.42';
 
 function bitActive(value, bit) {
   const number = Number(value);
@@ -112,22 +67,6 @@ function StructureMarker({ marker, states, draggable, dragging, onPointerDown })
   );
 }
 
-function playerPositionToPercent(player) {
-  const positionX = Number(player.position_x);
-  const positionY = Number(player.position_y);
-  if (!Number.isFinite(positionX) || !Number.isFinite(positionY)) return null;
-  if (positionX === 0 && positionY === 0) return null;
-
-  const worldSpan = MAP_WORLD_MAX - MAP_WORLD_MIN;
-  const rawX = ((positionX - MAP_WORLD_MIN) / worldSpan) * 100;
-  const rawY = 100 - ((positionY - MAP_WORLD_MIN) / worldSpan) * 100;
-
-  return {
-    x: clamp(50 + (rawX - 50) * PLAYER_MAP_SCALE_X + PLAYER_MAP_OFFSET_X, 0, 100),
-    y: clamp(50 + (rawY - 50) * PLAYER_MAP_SCALE_Y + PLAYER_MAP_OFFSET_Y, 0, 100),
-  };
-}
-
 function PlayerMarker({ player }) {
   const position = playerPositionToPercent(player);
   if (!position) return null;
@@ -180,10 +119,7 @@ export default function DotaMapState({
     radiantBarracksState,
     direBarracksState,
   };
-  const baseMarkers = useMemo(() => [
-    ...towerMarkers.map((marker) => ({ ...marker, type: 'tower' })),
-    ...barracksMarkers.map((marker) => ({ ...marker, type: 'barracks' })),
-  ].map((marker) => ({ ...marker, id: markerId(marker) })), []);
+  const baseMarkers = useMemo(() => mapStructures.map((marker) => ({ ...marker, id: markerId(marker) })), []);
   const markers = useMemo(() => baseMarkers.map((marker) => ({
     ...marker,
     ...(savedPositions[marker.id] || {}),
@@ -248,7 +184,7 @@ export default function DotaMapState({
         onPointerCancel={showDebugGrid ? stopDragging : undefined}
         onPointerLeave={showDebugGrid ? stopDragging : undefined}
       >
-        <img src={MINIMAP_SRC} alt="Dota 2 minimap" style={mapImageStyle} />
+        <img src={MINIMAP_SRC} alt="Dota 2 minimap — patch 7.42" style={mapImageStyle} />
         <div style={overlayStyle}>
           {showDebugGrid && <CoordinateGrid />}
           {markers.map((marker) => (

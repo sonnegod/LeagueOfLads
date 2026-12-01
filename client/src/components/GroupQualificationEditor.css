@@ -14,10 +14,8 @@
 .group-rule-table tbody :is(th,td) {border-bottom:1px solid var(--border,#334155);}
 .group-rule-editor .group-rule-table select {width:100%;min-width:0;background:transparent;border-color:var(--qualification-color);color:#f8fafc;}
 .group-rule-table option {background:#0f172a;color:#f8fafc;}
-.group-rule-row-upper {--qualification-color:#4ade80;background:#123b2b;}
-.group-rule-row-lower {--qualification-color:#fbbf24;background:#48351e;}
-.group-rule-row-tiebreaker {--qualification-color:#60a5fa;background:#1c3356;}
-.group-rule-row-eliminated {--qualification-color:#fb7185;background:#48272e;}
+[class*='group-rule-row-'] {background:var(--qualification-bg);}
+.group-rule-pools>section {border-left:4px solid var(--qualification-color);}
 .group-rule-positions>small,.group-rule-pools small {display:block;margin-bottom:.6rem;color:var(--muted-text,#94a3b8);}
 .group-rule-summary>p {color:var(--muted-text,#94a3b8);margin:.5rem 0 .8rem;}
 .group-rule-summary dl {display:grid;gap:.6rem;margin:1rem 0;}

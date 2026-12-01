@@ -1,0 +1,8 @@
+/* Shared standings and admin rule colors. Tiebreakers use distinct highlights,
+   selected from their configured bracket outcomes. */
+.qualification-upper { --qualification-color:#4ade80; --qualification-bg:#123b2b; }
+.qualification-tiebreaker-upper { --qualification-color:#4dff88; --qualification-bg:#17683c; }
+.qualification-lower { --qualification-color:#60a5fa; --qualification-bg:#1c3356; }
+.qualification-tiebreaker-lower { --qualification-color:#ff8a7a; --qualification-bg:#7a3027; }
+.qualification-tiebreaker { --qualification-color:#93c5fd; --qualification-bg:#1c3356; }
+.qualification-eliminated { --qualification-color:#f87171; --qualification-bg:#451c24; }

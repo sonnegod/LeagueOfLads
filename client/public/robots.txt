@@ -1,0 +1,7 @@
+# Google Search may crawl the site.
+User-agent: Googlebot
+Allow: /
+
+# Other crawlers are asked not to crawl the site, including its APIs.
+User-agent: *
+Disallow: /

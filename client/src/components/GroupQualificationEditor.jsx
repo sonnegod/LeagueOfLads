@@ -1,9 +1,11 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {classifyStandings,normalizeLeagueRules,normalizeQualificationPlan} from '../../../config/leagueRules.js';
+import {qualificationStyle} from '../utils/qualificationStyle';
+import '../styles/qualification.css';
 import './GroupQualificationEditor.css';
 
 const choices=[['upper','Upper bracket'],['lower','Lower bracket'],['eliminated','Eliminated']];
-const rowKind=destination=>destination.startsWith('tie:')?'tiebreaker':destination;
+const legend=[choices[0],['tiebreaker-upper','Upper bracket tiebreaker'],choices[1],['tiebreaker-lower','Lower bracket tiebreaker'],choices[2]];
 function draftRules(saved,groups) {
   const rules=normalizeLeagueRules(saved||{}),plan=rules.QualificationPlan;
   if(plan) {
@@ -39,6 +41,7 @@ export default function GroupQualificationEditor({leagueId,groups,onSaved}) {
   const sharedRows=Array.from({length:Math.max(0,...(plan?.groups.map(group=>group.rows.length)||[]))},(_,rank)=>
     plan.groups.find(group=>group.rows[rank])?.rows[rank]);
   const tiebreakerTeams=plan?.groups.reduce((sum,group)=>sum+group.rows.filter(row=>row.startsWith('tie:')).length,0)||0;
+  const rowKind=destination=>qualificationStyle(destination,plan.tiebreakers.find(pool=>destination===`tie:${pool.id}`));
   function assign(rank,destination) {
     setPlan(current=>({...current,groups:current.groups.map(group=>
       ({...group,rows:group.rows.map((row,i)=>i===rank?destination:row)}))}));setMessage('');
@@ -66,10 +69,10 @@ export default function GroupQualificationEditor({leagueId,groups,onSaved}) {
         <section className="group-rule-positions">
         <h4>Finishing positions · all groups</h4>
         <div className="group-rule-legend" aria-label="Position colors">
-          {[...choices.slice(0,2),['tiebreaker','Tiebreaker'],choices[2]].map(([key,label])=><span key={key} className={`group-rule-badge group-rule-row-${key}`}>{label}</span>)}
+          {[...legend,...(plan.tiebreakers.some(pool=>qualificationStyle('tiebreaker',pool)==='tiebreaker')?[['tiebreaker','Unconfigured tiebreaker']]:[])].map(([key,label])=><span key={key} className={`group-rule-badge group-rule-row-${key} qualification-${key}`}>{label}</span>)}
         </div>
         <div className="group-rule-table"><table><thead><tr><th>Position</th><th>Destination</th></tr></thead><tbody>
-          {sharedRows.map((destination,rank)=><tr key={rank} className={`group-rule-row-${rowKind(destination)}`}>
+          {sharedRows.map((destination,rank)=><tr key={rank} className={`group-rule-row-${rowKind(destination)} qualification-${rowKind(destination)}`}>
             <th scope="row">#{rank+1}</th><td><select aria-label={`Position ${rank+1} destination for all groups`}
               disabled={busy} value={destination} onChange={event=>assign(rank,event.target.value)}>
               {choices.map(([key,label])=><option key={key} value={key}>{label}</option>)}
@@ -82,10 +85,10 @@ export default function GroupQualificationEditor({leagueId,groups,onSaved}) {
         <aside className="group-rule-summary" aria-label="Qualification summary" aria-live="polite">
           <h4>{problem?'Draft qualification totals':'After tiebreakers'}</h4>
           <p>Total teams across all groups, including the results of each tiebreaker.</p>
-          <dl>{choices.map(([key,label])=><div key={key} className={`group-rule-summary-item group-rule-row-${key}`}>
+          <dl>{choices.map(([key,label])=><div key={key} className={`group-rule-summary-item group-rule-row-${key} qualification-${key}`}>
             <dt>{label}</dt><dd><strong>{direct[key]+fromPools[key]}</strong><small>{direct[key]} direct + {fromPools[key]} from tiebreakers</small></dd>
           </div>)}</dl>
-          <div className="group-rule-summary-pools group-rule-row-tiebreaker"><strong>{tiebreakerTeams} teams enter tiebreakers</strong>
+          <div className="group-rule-summary-pools group-rule-row-tiebreaker qualification-tiebreaker"><strong>{tiebreakerTeams} teams enter tiebreakers</strong>
             <small>Combined across groups in {plan.tiebreakers.length} {plan.tiebreakers.length===1?'pool':'pools'}.</small></div>
           {plan.tiebreakers.map(pool=><p key={pool.id}><strong>{pool.name||'Unnamed tiebreaker'}:</strong> {participants(pool.id)} teams compete for {Number(pool.upper)||0} upper bracket and {Number(pool.lower)||0} lower bracket places; {Number(pool.eliminated)||0} eliminated.</p>)}
           {problem&&<p className="league-setup-hint">Finish assigning positions and pool outcomes to confirm these totals.</p>}
@@ -96,7 +99,7 @@ export default function GroupQualificationEditor({leagueId,groups,onSaved}) {
           {id,name:`Tiebreaker ${current.tiebreakers.length+1}`,bestOf:1,upper:0,lower:0,eliminated:0}]}));
       }}>Add tiebreaker</button></div>
       {!plan.tiebreakers.length&&<p>Add a pool to make it available for any finishing position.</p>}
-      <div className="group-rule-pools">{plan.tiebreakers.map(pool=><section key={pool.id}>
+      <div className="group-rule-pools">{plan.tiebreakers.map(pool=><section key={pool.id} className={`qualification-${qualificationStyle('tiebreaker',pool)}`}>
         <div className="group-rule-pool-fields"><label>Pool name<input maxLength={60} value={pool.name} disabled={busy} onChange={event=>updatePool(pool.id,{name:event.target.value})}/></label>
           <label>Format<select value={pool.bestOf} disabled={busy} onChange={event=>updatePool(pool.id,{bestOf:Number(event.target.value)})}>
             <option value={1}>BO1 round robin</option><option value={3}>BO3 round robin</option></select></label>
