@@ -4,12 +4,17 @@ import { patchReportingStart } from '../shared/patchCalendar.js';
 
 export function seedWarehousePatches(db) {
   const rows = JSON.parse(readFileSync(new URL('../data/patchCalendar.json', import.meta.url), 'utf8'));
+  const exists=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='Patches'").get();
+  const known=new Set(exists?db.prepare('SELECT PatchKey FROM Patches').all().map(row=>row.PatchKey):[]);
+  const missing=rows.filter(row=>!known.has(row.key));
+  // Restarts should not compete for a write lock just to insert existing rows.
+  if(!missing.length)return;
   db.transaction(() => {
     ensurePatchSchema(db);
     const insert = db.prepare(`INSERT INTO Patches (PatchKey,StartsAt,Major,Source,SyncedAt) VALUES (?,?,?,?,?)
       ON CONFLICT(PatchKey) DO NOTHING`);
-    for (const row of rows) insert.run(row.key, patchReportingStart(row.startsAt), row.major, row.source, new Date().toISOString());
-  })();
+    for (const row of missing) insert.run(row.key, patchReportingStart(row.startsAt), row.major, row.source, new Date().toISOString());
+  }).immediate();
 }
 
 export async function syncWarehousePatches(db, { fetcher = fetch, now = new Date().toISOString() } = {}) {

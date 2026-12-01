@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { configureWarehouseConnection, checkpointWarehouse, withSqliteBusyRetry,
   sqliteSupportsConcurrentWal, isSqliteBusy } from '../config/warehouseConnection.js';
+import {seedWarehousePatches} from '../config/warehousePatches.js';
 
 function fixture() {
   const folder = mkdtempSync(join(tmpdir(), 'lads-wal-test-')), path = join(folder, 'test.db');
@@ -51,6 +52,17 @@ test('site reads continue while background writes are uncommitted, then observe 
     f.background.exec('COMMIT');
     assert.equal(f.site.prepare('SELECT Value FROM Records').get().Value,'updated');
   } finally { f.close(); }
+});
+
+test('starting a worker with an already-seeded patch calendar requires no write lock',()=>{
+  const f=fixture();try{
+    seedWarehousePatches(f.site);
+    const before=f.site.prepare('SELECT * FROM Patches ORDER BY PatchId').all();
+    f.background.exec("BEGIN IMMEDIATE; UPDATE Records SET Value='nightly write' WHERE Id=1");
+    assert.doesNotThrow(()=>seedWarehousePatches(f.site));
+    assert.deepEqual(f.site.prepare('SELECT * FROM Patches ORDER BY PatchId').all(),before);
+    f.background.exec('ROLLBACK');
+  }finally{f.close();}
 });
 
 test('background commits continue during a site read snapshot and passive checkpoints yield to readers', () => {

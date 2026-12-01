@@ -4,23 +4,6 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import {apiErrorLabel,safeApiErrorContext} from './apiErrorDetails.js';
 
-export const PAGE_TYPES = {
-  home: ['Home', '/'], league: ['League pages', '/league/:id'],
-  player: ['Player profiles', '/player/:id'], team: ['Team pages', '/team/:id'],
-  match: ['Matches', '/match/:id'], series: ['Series', '/series/:id'],
-  recents: ['Recent results', '/recents + /recentMatches'], h2h: ['Head to Head', '/h2h'],
-  signup: ['Signup', '/signup/:id'], rules: ['Rules', '/rules'], awards: ['Awards', '/awards'],
-  betting: ['Betting', '/betting'], hero: ['Heroes', '/hero/:id'],
-  other: ['Other public pages', 'Public lists and tools'],
-};
-export const FEATURE_NAMES = {
-  series_expanded: 'Series expanded', draft_viewed: 'Draft viewed',
-  h2h_comparison: 'H2H comparison', teammates_opened: 'Teammates opened',
-  roster_history_opened: 'Roster history opened',
-};
-export const CLIENT_EVENTS = new Set(['page_view', ...Object.keys(FEATURE_NAMES),
-  'signup_signed_in', 'signup_started', 'upload_failure']);
-const SOURCES = { Discord: '#a5b4fc', Direct: '#38bdf8', Google: '#34d399', Other: '#94a3b8' };
 export const LATENCY_BUCKETS = [25, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 30000];
 const dayFormatter = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -48,11 +31,7 @@ export class SiteAnalyticsStore {
     this.db.pragma('cache_size = -2048');
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS SiteMetadata (Key TEXT PRIMARY KEY, Value TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS SiteVisitors (
-        Visitor TEXT PRIMARY KEY, FirstDay TEXT NOT NULL, LastDay TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS SiteVisitorDays (
-        Day TEXT NOT NULL, Visitor TEXT NOT NULL, Source TEXT NOT NULL,
-        PRIMARY KEY (Day, Visitor));
+      CREATE TABLE IF NOT EXISTS SiteViewerAccounts (Visitor TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS SitePageDays (
         Day TEXT NOT NULL, Visitor TEXT NOT NULL, Page TEXT NOT NULL, Views INTEGER NOT NULL,
         PRIMARY KEY (Day, Visitor, Page));
@@ -60,9 +39,6 @@ export class SiteAnalyticsStore {
         Day TEXT NOT NULL, Hour INTEGER NOT NULL CHECK (Hour BETWEEN 0 AND 23),
         Visitor TEXT NOT NULL, Views INTEGER NOT NULL,
         PRIMARY KEY (Day, Hour, Visitor));
-      CREATE TABLE IF NOT EXISTS SiteEventDays (
-        Day TEXT NOT NULL, Visitor TEXT NOT NULL, Event TEXT NOT NULL, Count INTEGER NOT NULL,
-        PRIMARY KEY (Day, Visitor, Event));
       CREATE TABLE IF NOT EXISTS SiteApiDays (
         Day TEXT NOT NULL, Status INTEGER NOT NULL, Bucket INTEGER NOT NULL,
         Count INTEGER NOT NULL, PRIMARY KEY (Day, Status, Bucket));
@@ -75,26 +51,17 @@ export class SiteAnalyticsStore {
     this.salt = this.db.prepare("SELECT Value FROM SiteMetadata WHERE Key = 'salt'").get().Value;
     this.pendingApi = new Map();
     this.pendingApiErrors = new Map();
-    this.writeEvents = this.db.transaction((browser, player, events, day, hour, timestamp) => {
+    this.anonymousHistoryRemoved=Boolean(this.db.prepare("SELECT 1 FROM SiteMetadata WHERE Key='anonymousHistoryRemovedAt'").get());
+    this.writeViewer = this.db.transaction((visitor, day, hour, timestamp) => {
       this.beginCollection();
-      const visitor = player || browser;
-      if (player) this.mergeVisitor(browser, player);
-      this.db.prepare(`INSERT INTO SiteVisitors VALUES (?, ?, ?) ON CONFLICT(Visitor)
-        DO UPDATE SET FirstDay = MIN(FirstDay, excluded.FirstDay), LastDay = MAX(LastDay, excluded.LastDay)`).run(visitor, day, day);
-      for (const event of events) {
-        if (event.name === 'page_view') {
-          this.db.prepare('INSERT OR IGNORE INTO SiteMetadata VALUES (?, ?)').run('hourlyStartedAt', timestamp);
-          this.db.prepare(`INSERT INTO SiteTrafficHours VALUES (?, ?, ?, 1)
-            ON CONFLICT(Day, Hour, Visitor) DO UPDATE SET Views = Views + 1`).run(day, hour, visitor);
-          this.db.prepare('INSERT OR IGNORE INTO SiteVisitorDays VALUES (?, ?, ?)')
-            .run(day, visitor, Object.hasOwn(SOURCES, event.source) ? event.source : 'Direct');
-          this.db.prepare(`INSERT INTO SitePageDays VALUES (?, ?, ?, 1)
-            ON CONFLICT(Day, Visitor, Page) DO UPDATE SET Views = Views + 1`).run(day, visitor, event.page);
-        } else {
-          this.db.prepare(`INSERT INTO SiteEventDays VALUES (?, ?, ?, 1)
-            ON CONFLICT(Day, Visitor, Event) DO UPDATE SET Count = Count + 1`).run(day, visitor, event.name);
-        }
-      }
+      this.db.prepare('INSERT OR IGNORE INTO SiteViewerAccounts VALUES (?)').run(visitor);
+      this.db.prepare('INSERT OR IGNORE INTO SiteMetadata VALUES (?, ?)').run('hourlyStartedAt', timestamp);
+      // Reuse the retained viewing tables so existing signed-in history stays available.
+      // New entries carry no page category, referral source or browser identifier.
+      this.db.prepare(`INSERT INTO SitePageDays VALUES (?, ?, 'viewer', 1)
+        ON CONFLICT(Day, Visitor, Page) DO UPDATE SET Views = Views + 1`).run(day, visitor);
+      this.db.prepare(`INSERT INTO SiteTrafficHours VALUES (?, ?, ?, 1)
+        ON CONFLICT(Day, Hour, Visitor) DO UPDATE SET Views = Views + 1`).run(day, hour, visitor);
     });
     this.timer = setInterval(() => {
       try { this.flush(); } catch { /* A telemetry failure must not interrupt the website. */ }
@@ -107,34 +74,38 @@ export class SiteAnalyticsStore {
       .run('startedAt', this.now().toISOString());
   }
 
-  mergeVisitor(browser, player) {
-    const previous = this.db.prepare('SELECT FirstDay, LastDay FROM SiteVisitors WHERE Visitor = ?').get(browser);
-    if (!previous) return;
-    this.db.prepare(`INSERT INTO SiteVisitors VALUES (?, ?, ?) ON CONFLICT(Visitor)
-      DO UPDATE SET FirstDay = MIN(FirstDay, excluded.FirstDay), LastDay = MAX(LastDay, excluded.LastDay)`)
-      .run(player, previous.FirstDay, previous.LastDay);
-    this.db.prepare(`INSERT OR IGNORE INTO SiteVisitorDays
-      SELECT Day, ?, Source FROM SiteVisitorDays WHERE Visitor = ?`).run(player, browser);
-    this.db.prepare(`INSERT INTO SitePageDays SELECT Day, ?, Page, Views FROM SitePageDays WHERE Visitor = ?
-      ON CONFLICT(Day, Visitor, Page) DO UPDATE SET Views = SitePageDays.Views + excluded.Views`).run(player, browser);
-    this.db.prepare(`INSERT INTO SiteTrafficHours SELECT Day, Hour, ?, Views FROM SiteTrafficHours WHERE Visitor = ?
-      ON CONFLICT(Day, Hour, Visitor) DO UPDATE SET Views = SiteTrafficHours.Views + excluded.Views`).run(player, browser);
-    this.db.prepare(`INSERT INTO SiteEventDays SELECT Day, ?, Event, Count FROM SiteEventDays WHERE Visitor = ?
-      ON CONFLICT(Day, Visitor, Event) DO UPDATE SET Count = SiteEventDays.Count + excluded.Count`).run(player, browser);
-    for (const table of ['SiteVisitorDays', 'SitePageDays', 'SiteTrafficHours', 'SiteEventDays', 'SiteVisitors']) {
-      this.db.prepare(`DELETE FROM ${table} WHERE Visitor = ?`).run(browser);
-    }
+  viewerKey(playerId) {
+    return createHmac('sha256', this.salt).update(`player:${playerId}`).digest('hex');
   }
 
-  record(token, events, playerId = null) {
+  removeAnonymousHistory(directory) {
+    if(this.anonymousHistoryRemoved)return {alreadyClean:true,removed:0};
+    const result=this.db.transaction(()=>{
+      if(this.db.prepare("SELECT 1 FROM SiteMetadata WHERE Key='anonymousHistoryRemovedAt'").get())return {alreadyClean:true,removed:0};
+      const register=this.db.prepare('INSERT OR IGNORE INTO SiteViewerAccounts VALUES (?)');
+      for(const player of directory){
+        if(!/^\d+$/.test(String(player.playerId))||BigInt(player.playerId)<=0n||BigInt(player.playerId)>=4294967295n)continue;
+        register.run(this.viewerKey((76561197960265728n+BigInt(player.playerId)).toString()));
+      }
+      const removedByTable={};
+      for(const table of ['SiteVisitors','SiteVisitorDays','SitePageDays','SiteTrafficHours','SiteEventDays']){
+        if(!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table))continue;
+        removedByTable[table]=this.db.prepare(`DELETE FROM ${table} WHERE NOT EXISTS
+          (SELECT 1 FROM SiteViewerAccounts a WHERE a.Visitor=${table}.Visitor)`).run().changes;
+      }
+      this.db.prepare("INSERT INTO SiteMetadata VALUES ('anonymousHistoryRemovedAt',?)").run(this.now().toISOString());
+      return {alreadyClean:false,removed:Object.values(removedByTable).reduce((total,count)=>total+count,0),removedByTable};
+    }).immediate();
+    this.anonymousHistoryRemoved=true;
+    return result;
+  }
+
+  recordViewer(playerId) {
+    if (typeof playerId !== 'string' || !/^\d{17}$/.test(playerId)) return;
     const now = this.now(), day = localDay(now);
     this.prune(day);
-    const hash = value => createHmac('sha256', this.salt).update(value).digest('hex');
-    const browser = hash(token);
-    // The account comes only from the server session. Keep the existing cookie
-    // hashes so retained anonymous history can be consolidated on the next login.
-    const player = typeof playerId === 'string' && /^\d{17}$/.test(playerId) ? hash(`player:${playerId}`) : null;
-    this.writeEvents(browser, player, events, day, localHour(now), now.toISOString());
+    const visitor = this.viewerKey(playerId);
+    this.writeViewer(visitor, day, localHour(now), now.toISOString());
   }
 
   recordApi(status, duration, details) {
@@ -178,10 +149,16 @@ export class SiteAnalyticsStore {
     const cutoff = shiftDay(day, -89);
     this.db.transaction(() => {
       for (const table of ['SiteVisitorDays', 'SitePageDays', 'SiteTrafficHours', 'SiteEventDays', 'SiteApiDays','SiteApiErrorDays']) {
-        this.db.prepare(`DELETE FROM ${table} WHERE Day < ?`).run(cutoff);
+        if(this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table))
+          this.db.prepare(`DELETE FROM ${table} WHERE Day < ?`).run(cutoff);
       }
-      this.db.prepare('DELETE FROM SiteVisitors WHERE LastDay < ?').run(cutoff);
-      this.db.prepare('UPDATE SiteVisitors SET FirstDay = ? WHERE FirstDay < ?').run(cutoff, cutoff);
+      // Let retired anonymous/event records expire under the original retention policy.
+      if(this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='SiteVisitors'").get()) {
+        this.db.prepare('DELETE FROM SiteVisitors WHERE LastDay < ?').run(cutoff);
+        this.db.prepare('UPDATE SiteVisitors SET FirstDay = ? WHERE FirstDay < ?').run(cutoff, cutoff);
+      }
+      this.db.prepare(`DELETE FROM SiteViewerAccounts WHERE NOT EXISTS (SELECT 1 FROM SitePageDays p WHERE p.Visitor=SiteViewerAccounts.Visitor)
+        AND NOT EXISTS (SELECT 1 FROM SiteTrafficHours h WHERE h.Visitor=SiteViewerAccounts.Visitor)`).run();
     })();
     this.prunedDay = day;
   }
@@ -192,7 +169,7 @@ export class SiteAnalyticsStore {
     for (const player of directory) {
       if (!/^\d+$/.test(String(player.playerId)) || BigInt(player.playerId) <= 0n || BigInt(player.playerId) >= 4294967295n) continue;
       const steamId = (76561197960265728n + BigInt(player.playerId)).toString();
-      const visitor = createHmac('sha256', this.salt).update(`player:${steamId}`).digest('hex');
+      const visitor = this.viewerKey(steamId);
       names.set(visitor, { playerId: String(player.playerId), name: String(player.name || `Player ${player.playerId}`) });
     }
     const daily = this.db.prepare(`SELECT Visitor,Day,SUM(Views) views FROM SitePageDays
@@ -219,47 +196,6 @@ export class SiteAnalyticsStore {
     this.flush();
     const now = this.now(), to = localDay(now), from = shiftDay(to, 1 - days);
     const rows = (sql, ...args) => this.db.prepare(sql).all(...args);
-    const count = (sql, ...args) => this.db.prepare(sql).get(...args).n;
-    const visitors = count('SELECT COUNT(DISTINCT Visitor) n FROM SiteVisitorDays WHERE Day BETWEEN ? AND ?', from, to);
-    const pageViews = count('SELECT COALESCE(SUM(Views), 0) n FROM SitePageDays WHERE Day BETWEEN ? AND ?', from, to);
-    const returning = count(`SELECT COUNT(DISTINCT d.Visitor) n FROM SiteVisitorDays d
-      JOIN SiteVisitors v USING(Visitor) WHERE d.Day BETWEEN ? AND ? AND v.FirstDay < d.Day`, from, to);
-    const dailyRows = rows(`SELECT Day date, COUNT(*) visitors FROM SiteVisitorDays
-      WHERE Day BETWEEN ? AND ? GROUP BY Day`, from, to);
-    const dailyViews = rows(`SELECT Day date, SUM(Views) pageViews FROM SitePageDays
-      WHERE Day BETWEEN ? AND ? GROUP BY Day`, from, to);
-    const daily = Array.from({ length: days }, (_, index) => {
-      const date = shiftDay(from, index);
-      return { date, visitors: dailyRows.find(row => row.date === date)?.visitors || 0,
-        pageViews: dailyViews.find(row => row.date === date)?.pageViews || 0 };
-    });
-    const hourlyStartedAt = this.db.prepare("SELECT Value FROM SiteMetadata WHERE Key = 'hourlyStartedAt'").get()?.Value || null;
-    const hourlyRows = days === 1 ? rows(`SELECT Hour hour, COUNT(*) visitors, SUM(Views) pageViews
-      FROM SiteTrafficHours WHERE Day = ? GROUP BY Hour`, to) : [];
-    const hourly = days === 1 ? Array.from({ length: 24 }, (_, hour) => {
-      const available = hourlyStartedAt && hour <= localHour(now)
-        && (localDay(new Date(hourlyStartedAt)) < to || hour >= localHour(new Date(hourlyStartedAt)));
-      const row = hourlyRows.find(row => row.hour === hour);
-      return { date: to, hour, visitors: available ? row?.visitors || 0 : null,
-        pageViews: available ? row?.pageViews || 0 : null };
-    }) : [];
-    const events = rows(`SELECT Event name, SUM(Count) count FROM SiteEventDays
-      WHERE Day BETWEEN ? AND ? GROUP BY Event`, from, to);
-    // Cumulative stages per visitor in the period; later stages imply earlier stages.
-    // Signed-in browsers share a hashed player identity; anonymous browsers stay separate.
-    const funnel = rows(`SELECT Visitor, MAX(CASE Event WHEN 'signup_submitted' THEN 3
-      WHEN 'signup_started' THEN 2 WHEN 'signup_signed_in' THEN 1 ELSE 0 END) stage
-      FROM SiteEventDays WHERE Day BETWEEN ? AND ? AND Event LIKE 'signup_%' GROUP BY Visitor`, from, to);
-    const signupVisitors = new Set(rows(`SELECT DISTINCT Visitor FROM SitePageDays
-      WHERE Day BETWEEN ? AND ? AND Page = 'signup'`, from, to).map(row => row.Visitor));
-    funnel.forEach(row => signupVisitors.add(row.Visitor));
-    const steps = [{ name: 'Signup page', count: signupVisitors.size },
-      ...['Signed in', 'Form started', 'Team submitted'].map((name, index) => ({
-        name, count: funnel.filter(row => row.stage >= index + 1).length,
-      }))];
-    const sources = rows(`SELECT Source name, COUNT(*) count FROM SiteVisitorDays d
-      WHERE Day BETWEEN ? AND ? AND Day = (SELECT MIN(x.Day) FROM SiteVisitorDays x
-        WHERE x.Visitor = d.Visitor AND x.Day BETWEEN ? AND ?) GROUP BY Source`, from, to, from, to);
     const api = rows('SELECT Status, Bucket, SUM(Count) n FROM SiteApiDays WHERE Day BETWEEN ? AND ? GROUP BY Status, Bucket', from, to);
     const errorCodes=rows('SELECT Status status,SUM(Count) count FROM SiteApiErrorDays WHERE Day BETWEEN ? AND ? GROUP BY Status',from,to);
     const sumCodes=(min,max)=>errorCodes.filter(row=>row.status>=min&&row.status<=max).reduce((sum,row)=>sum+row.count,0);
@@ -282,18 +218,8 @@ export class SiteAnalyticsStore {
     return {
       isPreview: false, collectionEnabled: enabled,
       startedAt: this.db.prepare("SELECT Value FROM SiteMetadata WHERE Key = 'startedAt'").get()?.Value || null,
-      retentionDays: 90, days, timezone: 'America/New_York', period: { from, to }, daily, hourly, hourlyStartedAt,
+      retentionDays: 90, days, timezone: 'America/New_York', period: { from, to },
       viewers: this.viewerActivity(from, to, days, directory),
-      summary: { visitors, pageViews, returningPercent: percent(returning, visitors),
-        completionPercent: percent(steps[3].count, steps[2].count) },
-      pages: rows(`SELECT Page, SUM(Views) views, COUNT(DISTINCT Visitor) visitors
-        FROM SitePageDays WHERE Day BETWEEN ? AND ? GROUP BY Page ORDER BY views DESC`, from, to)
-        .map(({ Page, ...row }) => ({ ...row, name: PAGE_TYPES[Page][0], route: PAGE_TYPES[Page][1] })),
-      features: Object.entries(FEATURE_NAMES).map(([event, name]) => ({ name,
-        count: events.find(row => row.name === event)?.count || 0 })),
-      sources: Object.entries(SOURCES).map(([name, color]) => ({ name, color,
-        percent: percent(sources.find(row => row.name === name)?.count || 0, visitors) })),
-      signups: { steps, uploadFailures: events.find(row => row.name === 'upload_failure')?.count || 0 },
       health: { requests, p95ResponseMs: p95,
         errorBreakdown:{startedAt:this.db.prepare("SELECT Value FROM SiteMetadata WHERE Key='apiErrorsStartedAt'").get()?.Value||null,
           statuses,legacyRequests:old4xx+old5xx+old413,

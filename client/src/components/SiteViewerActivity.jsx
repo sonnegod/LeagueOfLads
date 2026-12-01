@@ -48,6 +48,6 @@ export default function SiteViewerActivity({viewers=[],days,from}) {
     {pages>1&&<div className="site-viewers-pagination"><span>{currentPage*pageSize+1}–{Math.min((currentPage+1)*pageSize,filtered.length)} of {count(filtered.length)}</span>
       <button type="button" disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>Previous</button>
       <button type="button" disabled={currentPage===pages-1} onClick={()=>setPage(currentPage+1)}>Next</button></div>}
-    <p className="site-analytics-note">Viewing activity across browsers, rather than Steam sign-in counts. Each square is one {days===1?'hour':'day'}; brighter squares mean more page views. Anonymous visitors remain in the totals above.</p>
+    <p className="site-analytics-note">Viewing activity across browsers, rather than Steam sign-in counts. Each square is one {days===1?'hour':'day'}; brighter squares mean more page views. Only signed-in players are recorded.</p>
   </section>;
 }

@@ -2,7 +2,6 @@ import { Fragment, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import HeroDisplay from './HeroDisplay';
 import MatchResultBadge from './MatchResultBadge';
-import { trackSiteEvent } from '../utils/siteAnalytics';
 import './LeagueSeriesTab.css';
 
 function HeroIcon({ heroId, heroName, action, iconSize = 24 }) {
@@ -80,9 +79,8 @@ function MatchDraft({ matchId }) {
         if (!response.ok || !Array.isArray(data)) throw new Error('Unable to load draft');
         if (!controller.signal.aborted) {
           setDraft(data);
-          if (data.length) trackSiteEvent('draft_viewed');
         }
-      } catch (err) {
+      } catch {
         if (!controller.signal.aborted) setError('Unable to load draft.');
       }
     }
@@ -116,7 +114,7 @@ export default function LeagueMatchDetails({ match }) {
         const data = await response.json();
         if (!response.ok || !Array.isArray(data)) throw new Error('Unable to load player stats');
         setLoadedPlayers(data);
-      } catch (err) {
+      } catch {
         if (!controller.signal.aborted) setPlayersError('Unable to load player stats.');
       }
     }

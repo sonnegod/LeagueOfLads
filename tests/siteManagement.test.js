@@ -64,9 +64,9 @@ test('site-management API enforces its own role, independently of league admins 
       assert.equal(result.isPreview, false);
       assert.equal(result.collectionEnabled, true);
       assert.equal(result.days, days);
-      assert.equal(result.daily.length, days);
-      assert.equal(result.hourly.length, days === 1 ? 24 : 0);
-      assert.ok(result.summary.pageViews >= result.summary.visitors);
+      assert.deepEqual(result.viewers,[]);
+      assert.equal(result.health.requests,0);
+      assert.equal(result.summary,undefined);
     }
     assert.equal((await (await request('owner')).json()).days, 7);
     for (const query of ['?days=0', '?days=14', '?days=7.0', '?days=7&days=30']) {
@@ -258,13 +258,12 @@ test('real reporting uses New York dates and truthful empty ranges', () => {
     const week = store.report(7);
     const month = store.report(30);
     assert.deepEqual(today.period, { from: '2026-10-15', to: '2026-10-15' });
-    assert.deepEqual(week.daily, month.daily.slice(-7));
-    assert.deepEqual(today.daily, week.daily.slice(-1));
-    assert.equal(week.summary.pageViews, week.daily.reduce((sum, day) => sum + day.pageViews, 0));
-    assert.equal(week.sources.reduce((sum, source) => sum + source.percent, 0), 0);
-    assert.equal(week.summary.visitors, 0);
+    assert.deepEqual(week.period,{from:'2026-10-09',to:'2026-10-15'});
+    assert.deepEqual(month.period,{from:'2026-09-16',to:'2026-10-15'});
+    assert.deepEqual(week.viewers,[]);
+    assert.equal(week.summary,undefined);
     assert.equal(week.health.p95ResponseMs, null);
-    assert.ok(week.signups.steps.every((step, index, steps) => !index || step.count <= steps[index - 1].count));
+    for(const key of ['daily','hourly','sources','pages','features','signups'])assert.equal(week[key],undefined);
     assert.throws(() => store.report(14), RangeError);
   } finally { store.close(); }
 });

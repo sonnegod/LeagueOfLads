@@ -5,7 +5,7 @@ import { checkAdmin, checkHeadAdmin, getAdminForSteamId } from '../middleware/ch
 import { isSiteManagerSteamId } from '../middleware/checkSiteManager.js';
 import { createSiteManagementRouter } from './siteManagementRoutes.js';
 import { createSiteAnalyticsRouter } from './siteAnalyticsRoutes.js';
-import { excludedVisitor, createSiteSignupProgress } from '../config/siteAnalytics.js';
+import { excludedVisitor } from '../config/siteAnalytics.js';
 
 import db from '../database.js';
 import dbBet from '../databaseBet.js';
@@ -40,12 +40,13 @@ import {createLogoutHandler} from './authLogout.js';
 import {createAdminSignupRouter} from './adminSignupRoutes.js';
 import {createAdminMatchBrowserRouter} from './adminMatchBrowserRoutes.js';
 import {createLeagueOverviewRouter} from './leagueOverviewRoutes.js';
-import {analyticsPlayerDirectory} from '../config/siteAnalytics.js';
+import {analyticsPlayerDirectory,initializeSiteAnalytics} from '../config/siteAnalytics.js';
 
 import dotenv from 'dotenv';
 dotenv.config();
 
 const router = express.Router();
+initializeSiteAnalytics(db.db);
 const inhouseStore = new InhouseStore(db.db);
 const inhouseRoutes = createInhouseRoutes({store: inhouseStore, requireAdmin: checkAdmin,
   isAdmin:req=>Boolean(req.isAuthenticated?.()&&getAdminForSteamId(req.user?.id)),
@@ -69,9 +70,6 @@ router.use(createUpcomingGamesRouter({league: db.db,
 router.use(createPlayerLoginRouter(db.db, steamId => db.steamId64ToAccountId(steamId)));
 router.use(createPlayerAwardsRouter(playerId => db.getPlayerAwards(playerId), () => db.getAwardsCatalog()));
 router.use('/site-analytics', createSiteAnalyticsRouter({
-  excluded: req => excludedVisitor(req) || Boolean(getAdminForSteamId(req.user?.id)),
-}));
-router.use('/signup', createSiteSignupProgress({
   excluded: req => excludedVisitor(req) || Boolean(getAdminForSteamId(req.user?.id)),
 }));
 const STEAM_ID64_BASE = BigInt('76561197960265728');

@@ -7,7 +7,7 @@ export default function PrivacyPolicy() {
     <div className="ui-page" style={pageStyle}>
       <section className="ui-panel" style={cardStyle}>
         <h1>Privacy Policy</h1>
-        <p style={updatedStyle}>Last updated: November 16, 2026</p>
+        <p style={updatedStyle}>Last updated: December 1, 2026</p>
 
         <p>
           League of Lads uses Steam sign-in, league submissions, and first-party site metrics to
@@ -25,26 +25,25 @@ export default function PrivacyPolicy() {
 
         <h2>Analytics and Tracking</h2>
         <p>
-          We use an anonymous first-party browser cookie, lads_visitor, for up to 90 days to estimate
-          visitors, returning visits, page categories, feature usage, signup progress, and referral
-          categories. When you sign in, a hashed account identifier combines activity across browsers,
-          including earlier anonymous activity from the browser you sign in on. Anonymous browsers
-          that have not signed in are counted separately. Site analytics does not store raw Steam IDs,
-          IP addresses, search text, full page or
-          referral URLs, screenshots, or form contents. The anonymous identifier is hashed before
-          storage. Daily usage records are deleted after 90 days. Aggregate API status and response
-          time measurements help monitor reliability. Site managers can match signed-in activity to
-          player names to see active days and page-view frequency. Analytics is visible only to site managers.
+          Our first-party activity tracker records page-view counts for signed-in players using a
+          hashed account identifier, combining activity across browsers. Site managers can match
+          this activity to player names to see active days and viewing frequency. We no longer
+          issue an anonymous analytics cookie or collect anonymous visits, page categories,
+          referral sources, signup progress or feature interactions. Legacy anonymous visitor
+          records are removed; signed-in viewing records expire after 90 days. These records do not contain raw Steam
+          IDs, IP addresses, URLs, screenshots or form contents. Aggregate API status and response
+          time measurements help monitor reliability. These reports are visible only to site managers.
         </p>
         <p>
-          We do not use a third-party analytics or advertising service. Browser Do Not Track and
-          Global Privacy Control signals disable browser usage collection. You may also opt out on
-          this browser; aggregate API health measurements continue without a browser identifier.
+          Cloudflare provides separate website traffic, performance and security analytics.
+          Browser Do Not Track and Global Privacy Control signals disable our first-party viewer
+          activity collection. The opt-out below applies to that signed-in activity tracker;
+          Cloudflare measurements and aggregate API health monitoring are separate.
         </p>
         <label><input type="checkbox" checked={optedOut} onChange={event => {
           setAnalyticsOptOut(event.target.checked);
           setOptedOut(event.target.checked);
-        }} /> Exclude this browser from site usage analytics</label>
+        }} /> Exclude this browser from signed-in viewer activity</label>
 
         <h2>Data Sharing</h2>
         <p>
