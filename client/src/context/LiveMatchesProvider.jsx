@@ -6,7 +6,9 @@ import useLiveResource from '../hooks/useLiveResource';
 // One stream per viewing tab, shared by the live page and navigation badge.
 export default function LiveMatchesProvider({children}) {
   const {pathname}=useLocation();
-  const active=pathname.replace(/\/+$/,'')==='/live';
+  const [watchers,setWatchers]=useState(0);
+  const watch=useCallback(()=>{setWatchers(count=>count+1);return()=>setWatchers(count=>Math.max(0,count-1));},[]);
+  const active=pathname.replace(/\/+$/,'')==='/live'||watchers>0;
   const [snapshot,setSnapshot]=useState(null),[connection,setConnection]=useState('connecting');
   const [fallback,setFallback]=useState(false),[attempt,setAttempt]=useState(0);
   const poll=useLiveResource('/api/liveMatches',2000,active&&fallback);
@@ -89,6 +91,6 @@ export default function LiveMatchesProvider({children}) {
   // A previous fallback response must not replace a newer pushed game state.
   const data=connection==='live'||!poll.data||poll.updatedAt<=(snapshot?.updatedAt||0)?snapshot?.data:poll.data;
   const error=active&&fallback?poll.error:null;
-  return <LiveMatchesContext.Provider value={{active,data,error,loading:active&&!data&&!error,refresh,
+  return <LiveMatchesContext.Provider value={{active,data,error,loading:active&&!data&&!error,refresh,watch,
     connection:active?connection:'inactive'}}>{children}</LiveMatchesContext.Provider>;
 }

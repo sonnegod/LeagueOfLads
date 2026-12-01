@@ -25,4 +25,18 @@ export function workerOwnerAlive(owner) {
   return value.started&&started&&value.started!==started?false:true;
 }
 
+export function acquireWorkerLock(db, now = new Date()) {
+  return db.transaction(() => {
+    const owner = workerOwner();
+    const previous = db.prepare('SELECT * FROM BettingWorkerLock WHERE Id=1').get();
+    if (previous) {
+      const alive = workerOwnerAlive(previous.Owner);
+      if (alive === true || (alive === null && previous.LeaseUntilUtc > now.toISOString())) return null;
+      db.prepare('DELETE FROM BettingWorkerLock WHERE Id=1 AND Owner=?').run(previous.Owner);
+    }
+    db.prepare('INSERT INTO BettingWorkerLock VALUES (1,?,?)').run(owner, new Date(now.getTime() + 15 * 60000).toISOString());
+    return owner;
+  }).immediate();
+}
+
 export const WORKER_BUSY_EXIT_CODE=75;

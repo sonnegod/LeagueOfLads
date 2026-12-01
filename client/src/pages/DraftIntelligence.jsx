@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import HeroDisplay from '../components/HeroDisplay';
+import DraftEvidence from './DraftEvidence';
+import DraftValidation from './DraftValidation';
 
 const num=(n,d=1)=>typeof n==='number'&&Number.isFinite(n)?n.toFixed(d):'—';
 const pct=(n,d)=>d?`${num(100*n/d)}%`:'—';
@@ -9,7 +11,7 @@ const METRICS=[['gpm','GPM'],['xpm','XPM'],['kp','Kill participation',true],['ne
   ['damageMin','Hero damage/min'],['towerMin','Tower damage/min'],['healMin','Healing/min'],['gold10','Gold @10'],['xp10','XP @10'],['lh10','LH @10'],
   ['laneDelta','Gold @10 vs hero/lane baseline'],['wards','Observers placed'],['sentries','Sentries placed'],['stacks','Camps stacked'],['stuns','Stun seconds']];
 
-export default function DraftIntelligence({data,config,model,request,onRefresh,report,busy}) {
+export default function DraftIntelligence({data,config,model,request,onRefresh,report,busy,canManageProfiles = true}) {
   const [side,setSide]=useState('opponent'),[patch,setPatch]=useState(data.meta.current?.key || ''),[hero,setHero]=useState(0),[transfer,setTransfer]=useState('0'),[note,setNote]=useState(''),[saving,setSaving]=useState(false);
   const intel=data.intelligence[side], names=new Map(data.heroes.map(h=>[h.id,h.name]));
   const player=id=>data.players[id]?.name || id;
@@ -29,9 +31,10 @@ export default function DraftIntelligence({data,config,model,request,onRefresh,r
         <div><strong>{record(t.chemistry.exact)}</strong><small>Confirmed five together, across team IDs</small></div>
         <div><strong>{record(t.form.recent)}</strong><small>Last 10 team games</small></div>
         <div><strong>{model.pressure[s].supported}/5</strong><small>Distinct players covered by remaining observed pools</small></div>
-      </div></section>;})}</div>
+      </div><details className="dg-overview-evidence"><summary>Roster evidence · {data.evidence?.teams?.[s]?.label || 'Unknown'} · {data.evidence?.teams?.[s]?.score ?? 0}/100</summary><DraftEvidence evidence={data.evidence?.teams?.[s]} /></details></section>;})}</div>
       <p className="dg-muted">A thin observed pool means limited evidence; it does not mean a player cannot play other heroes. Picked flex heroes are counted as available to their possible players.</p>
     </section>
+    <DraftValidation evaluation={data.evaluation} currentModel={data.modelVersion} />
     <div className="ui-tabs"><button className="ui-tab" aria-pressed={side==='our'} onClick={()=>setSide('our')}>Your team</button><button className="ui-tab" aria-pressed={side==='opponent'} onClick={()=>setSide('opponent')}>Opponent</button></div>
     <div className="dg-two-columns">
       <section className="dg-panel"><h2>Lineup chemistry</h2><p className="dg-muted">These confirmed players together on any team. Each match counts once per overlap group. Results can span patches.</p>
@@ -68,7 +71,7 @@ export default function DraftIntelligence({data,config,model,request,onRefresh,r
       <details><summary>Item timing medians · first purchase, among buyers</summary><div className="dg-two-columns">{config.lineups[side].map(p=><section key={p.id}><h3>{player(p.id)}</h3><div className="dg-chips">{intel.players[p.id].items.map(r=><span key={r.item}>{r.item.replaceAll('_',' ')}: {minutes(r.seconds)} · {r.buyers} games</span>)}</div>{!intel.players[p.id].items.length&&<p>No observed purchase timeline.</p>}</section>)}</div></details>
       <details><summary>Player form & recent hero results</summary><div className="dg-two-columns">{config.lineups[side].map(p=><section key={p.id}><h3>{player(p.id)}</h3><p>Last 10: {record(intel.players[p.id].form.recent)}. Previous 10: {record(intel.players[p.id].form.previous)}.</p><div className="dg-chips">{intel.players[p.id].heroForm.map(r=><span key={r.heroId}>{icon(r.heroId)} {record(r)} ({r.games} games)</span>)}</div></section>)}</div></details>
     </section>
-    <details className="dg-panel"><summary>Meta policy & private overrides</summary><p className="dg-muted">Defaults: 60-day outcome half-life, 365-day familiarity half-life; major patch transfer 35%, minor 90%, with an additional hero-change discount. Rework text flags reset outcomes. These are conservative policy choices, not learned causal effects. A missing change marker does not prove a hero or synergy stayed unchanged. Override a boundary when your league's evidence warrants it.</p>
+    {canManageProfiles && <details className="dg-panel"><summary>Meta policy & private overrides</summary><p className="dg-muted">Defaults: 60-day outcome half-life, 365-day familiarity half-life; major patch transfer 35%, minor 90%, with an additional hero-change discount. Rework text flags reset outcomes. These are conservative policy choices, not learned causal effects. A missing change marker does not prove a hero or synergy stayed unchanged. Override a boundary when your league's evidence warrants it.</p>
       <div className="dg-table-wrap"><table><thead><tr><th>Patch</th><th>History games</th><th>Base retained games</th><th>Change markers</th></tr></thead><tbody>{Object.entries(data.meta.counts).reverse().map(([key,r])=><tr key={key}><td>{key}</td><td>{r.games}</td><td>{num(r.effectiveGames)}</td><td>{data.meta.patches.find(p=>p.key===key)?.notesKnown?'Available':'Unknown'}</td></tr>)}</tbody></table></div><p className="dg-muted">Base retention is before individual hero-change discounts. Pair evidence uses both heroes' boundaries.</p>
       <div className="dg-settings"><label>Boundary<select value={patch} onChange={e=>setPatch(e.target.value)}>{data.meta.patches.slice().reverse().map(p=><option key={p.key} value={p.key}>{p.key} · {p.startsAt.slice(0,10)}</option>)}</select></label>
         <label>Applies to<select value={hero} onChange={e=>setHero(Number(e.target.value))}><option value={0}>All heroes / global meta</option>{data.heroes.map(h=><option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
@@ -77,6 +80,6 @@ export default function DraftIntelligence({data,config,model,request,onRefresh,r
       <p>{data.meta.overrides[`${patch}:${hero}`]?`Saved override: ${data.meta.overrides[`${patch}:${hero}`].transfer} · ${data.meta.overrides[`${patch}:${hero}`].note}`:'Using the default policy for this boundary.'}</p>
       <button disabled={busy||saving||!patch||!note.trim()||transfer===''} onClick={()=>saveOverride()}>Save override</button> <button disabled={busy||saving||!data.meta.overrides[`${patch}:${hero}`]} onClick={()=>saveOverride(true)}>Restore default</button>
       <p className="dg-muted">Calendar: <a href="https://www.dota2.com/patches" target="_blank" rel="noreferrer">Valve patch notes</a>. No public rank or MMR is displayed.</p>
-    </details>
+    </details>}
   </div>;
 }

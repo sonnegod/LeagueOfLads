@@ -49,6 +49,50 @@ old wallets into a separate legacy account. No manual SQL migration is needed.
 Refresh rebuilds Analytics from committed local sources and then runs pricing
 and settlement; it does not fetch Steam/OpenDota/Discord data.
 
+## Pricing history retention
+
+Successful betting jobs automatically retain the latest three completed pricing
+runs per non-ended season, plus the latest historical-pricing cache for each
+season/setup. Those cached inputs remain available to price newly scheduled
+matchups without a full analytics rebuild.
+
+Older forecasts referenced by markets retain their identity, model version,
+seed, validation, and timestamps. Their large `ForecastJson` bodies are replaced
+with a small `historyRetention` marker. Their input snapshots are similarly
+compacted unless another retained run still needs the complete inputs.
+Unreferenced forecasts and input snapshots are removed. Ended seasons retain
+market-linked metadata without keeping complete pricing payloads.
+
+Ticket histories, accepted odds and rules, stakes, payouts, wallet balances,
+ledger entries, market definitions, selections, quote history, settlement
+evidence, and private daily feature observations are preserved. This cleanup
+does not change season wallet behavior. Old compacted pricing payloads cannot
+be reconstructed from Betting.db; they are not needed to settle or display bets.
+
+Cleanup uses the pricing worker lock and a transaction. A cleanup failure rolls
+back the cleanup, records `pricing_history_cleanup_failed`, and leaves the
+pricing/settlement job usable. Routine cleanup frees pages for reuse; it does not
+run `VACUUM` during every refresh.
+
+To preview a one-time cleanup, run:
+
+```bash
+npm run betting:prune
+```
+
+After deploying, reclaim the disk space occupied by existing pricing history:
+
+```bash
+npm run betting:prune -- --apply --vacuum
+```
+
+Run this while betting traffic is quiet and keep a completed database backup.
+It refuses to run alongside another betting worker; retry after that worker
+finishes. `VACUUM` temporarily takes the SQLite writer lock and needs temporary
+disk space. This is normally a one-time operation; later refreshes reuse the
+freed pages. For an explicit database, add `--db /path/to/Betting.db`. Without
+`--apply`, the command opens the database read-only and only reports the plan.
+
 Routine Discord/admin scheduling changes and **Refresh matchup odds** run
 `node scripts/betting/run.js` without rebuilding Analytics. They reuse the
 approved historical features saved with the preseason generation, price upcoming

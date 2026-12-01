@@ -24,6 +24,10 @@ LOG_FILE="$LOG_DIR/publicLog_$(date +%F).txt"
 
 echo "$(date) - Starting public match generation" >> "$LOG_FILE"
 PUBLIC_STATUS=0
+if ! "$NODE_BIN" "$SCRIPT_DIR/scripts/public/generateHeroMeta.js" >> "$LOG_FILE" 2>&1; then
+    echo "$(date) - Global hero statistics unavailable; using a dated fallback or league-only draft priors." >> "$LOG_FILE"
+    PUBLIC_STATUS=1
+fi
 if ! "$NODE_BIN" "$SCRIPT_DIR/scripts/public/generatePlayerInfo.js" >> "$LOG_FILE" 2>&1; then
     echo "$(date) - Public player load failed; refreshing with verified fallback inputs." >> "$LOG_FILE"
     PUBLIC_STATUS=1

@@ -5,6 +5,7 @@ import { publishLeagueHighlights } from './highlights.js';
 import { bracketSeriesFormats } from './seriesStories.js';
 import { createWarehouseFeatures, warehouseMatchTime, summarizeWarehouseFeatures, WAREHOUSE_FACT_TABLES } from './warehouseFeatures.js';
 import { applySignupSlotOverrides, pendingSlotOverrides } from '../config/pendingRosterSlots.js';
+import { buildDraftScouting } from './draftScouting.js';
 
 function hasTable(db, name) {
   return Boolean(db?.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
@@ -474,6 +475,14 @@ export function buildAnalytics({ analytics, league, publicDb = null, firstSeason
 
       summarizeWarehouseFeatures(analytics, runId);
       publishLeagueHighlights(analytics, runId, now);
+      // Scouting has its own evidence requirements. A failed scouting projection
+      // must not hold up verified analytics or betting; retain its last good run.
+      try {
+        analytics.transaction(() => buildDraftScouting({ analytics, league, publicDb, runId, now }))();
+      } catch (error) {
+        flag('source', 'draft', 'draft_scouting_build_failed');
+        console.warn(`Draft scouting build failed: ${error.message}`);
+      }
       beforePublish?.({ runId, analytics });
       const issueCount = analytics.prepare('SELECT COUNT(*) AS Count FROM DataQualityIssues WHERE RunId = ?').get(runId).Count;
       analytics.prepare(`UPDATE AnalyticsRuns SET Status = 'complete', FinishedAtUtc = ?, MatchCount = ?,
@@ -484,15 +493,21 @@ export function buildAnalytics({ analytics, league, publicDb = null, firstSeason
       // Retain two complete generations, not an ever-growing daily copy of facts.
       const old = analytics.prepare(`SELECT RunId FROM AnalyticsRuns WHERE Status = 'complete'
         ORDER BY RunId DESC LIMIT -1 OFFSET ?`).all(ANALYTICS_DEFAULTS.retainedGenerations);
+      const lastScoutingRun = analytics.prepare('SELECT MAX(RunId) id FROM DraftScoutingRuns').get().id;
       for (const { RunId } of old) {
+        if (RunId === lastScoutingRun) continue;
         for (const table of [...WAREHOUSE_FACT_TABLES, 'SourceSnapshots', 'DataQualityIssues', 'SeasonFacts', 'TeamFacts', 'PlayerFacts',
           'RosterMembership', 'RosterMembershipIntervals', 'MatchFacts', 'PlayerTeamSeasonStats', 'PlayerMetricStats', 'TeamSeasonStats', 'PrivatePlayerFeatures',
-          'PrivateRosterInputs', 'PrivateTeamFeatures', 'PrivatePendingRosterSlots', 'HeroFacts', 'ChampionFacts', 'GroupFacts', 'SeriesFacts']) {
+          'PrivateRosterInputs', 'PrivateTeamFeatures', 'PrivatePendingRosterSlots', 'HeroFacts', 'ChampionFacts', 'GroupFacts', 'SeriesFacts',
+          'DraftScoutingEvaluations', 'DraftScoutingGlobalMeta', 'DraftScoutingPublicAvailability',
+          'DraftScoutingPublicHeroes', 'DraftScoutingPublicSync', 'DraftScoutingPublicMatches', 'DraftScoutingHistories',
+          'DraftScoutingUndated', 'DraftScoutingMatches', 'DraftScoutingRuns']) {
           analytics.prepare(`DELETE FROM ${table} WHERE RunId = ?`).run(RunId);
         }
       }
       analytics.prepare(`DELETE FROM AnalyticsRuns WHERE RunId NOT IN
         (SELECT RunId FROM AnalyticsRuns ORDER BY RunId DESC LIMIT 100)
+        AND RunId NOT IN (SELECT RunId FROM DraftScoutingRuns)
         AND RunId NOT IN (SELECT RunId FROM AnalyticsRuns WHERE Status = 'complete' ORDER BY RunId DESC LIMIT 2)`).run();
     })();
     return { runId, status: 'complete' };

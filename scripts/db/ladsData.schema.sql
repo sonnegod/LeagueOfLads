@@ -530,13 +530,29 @@ CREATE TABLE TeamRosterPeriods (
 );
 
 -- table: DraftGodDrafts
+CREATE TABLE DraftGodWorkspaces (
+    WorkspaceId INTEGER PRIMARY KEY,
+    SeasonId INTEGER NOT NULL,
+    TeamKey TEXT NOT NULL,
+    Name TEXT NOT NULL,
+    CreatedAt TEXT NOT NULL,
+    UNIQUE(SeasonId, TeamKey)
+);
+CREATE TABLE DraftGodWorkspaceMembers (
+    WorkspaceId INTEGER NOT NULL REFERENCES DraftGodWorkspaces(WorkspaceId) ON DELETE CASCADE,
+    PlayerId INTEGER NOT NULL,
+    Role TEXT NOT NULL CHECK(Role IN ('editor','viewer')),
+    PRIMARY KEY(WorkspaceId, PlayerId)
+);
+CREATE UNIQUE INDEX idx_DraftWorkspace_Editor ON DraftGodWorkspaceMembers(WorkspaceId) WHERE Role='editor';
 CREATE TABLE DraftGodDrafts (
     DraftId INTEGER PRIMARY KEY AUTOINCREMENT,
     Name TEXT NOT NULL,
     StateJson TEXT NOT NULL,
     Revision INTEGER NOT NULL DEFAULT 1,
     CreatedAt TEXT NOT NULL,
-    UpdatedAt TEXT NOT NULL
+    UpdatedAt TEXT NOT NULL,
+    WorkspaceId INTEGER REFERENCES DraftGodWorkspaces(WorkspaceId)
 );
 
 -- table: DraftGodHeroProfiles

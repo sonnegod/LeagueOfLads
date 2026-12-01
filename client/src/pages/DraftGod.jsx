@@ -6,7 +6,11 @@ import { useAuth } from '../context/AuthContext';
 import HeroDisplay from '../components/HeroDisplay';
 import { analyzeDraft, DEFAULT_FORMAT, MODEL_VERSION, TRAITS, validateDraftState, validateFormat } from '../../../shared/draftModel.js';
 import DraftIntelligence from './DraftIntelligence';
-import { banImpact } from '../../../shared/draftModel.js';
+import DraftLive from './DraftLive';
+import DraftGame from './DraftGame';
+import DraftPrep from './DraftPrep';
+import DraftWorkspaceAccess from './DraftWorkspaceAccess';
+import { emptyDraftPlan, applyDraftPlan } from '../../../shared/draftPlan.js';
 import './DraftGod.css';
 
 const styles = {
@@ -65,7 +69,7 @@ function LineupEditor({ side, config, setup, onChange, disabled, knownPlayers })
   </section>;
 }
 
-function Scouting({ data, config, onProfileSaved, report }) {
+function Scouting({ data, config, onProfileSaved, report, canManageProfiles }) {
   const [side, setSide] = useState('opponent'), [heroId, setHeroId] = useState(data.heroes[0]?.id);
   const profile = data.heroProfiles[heroId];
   const [roles, setRoles] = useState(profile?.roles || []), [tags, setTags] = useState(profile?.tags || []), [busy, setBusy] = useState(false);
@@ -85,8 +89,8 @@ function Scouting({ data, config, onProfileSaved, report }) {
       return <details key={id} className="dg-player-detail"><summary><strong>{player.name}</strong><span>{role ? `Pos ${role} · ` : ''}{player.games} league games · {winRate(player)}</span></summary>
         <div className="dg-table-wrap"><table><thead><tr><th>Hero</th><th>Games</th><th>W–L</th><th>Win rate</th><th>Retained outcomes</th><th>Current patch</th></tr></thead><tbody>{player.heroes.map(hero =>
           <tr key={hero.id}><td><HeroDisplay heroId={hero.id} heroName={names.get(hero.id)} iconSize={24} /></td><td title={Object.entries(hero.patches || {}).map(([key,r])=>`${key}: ${r.wins}W/${r.games-r.wins}L`).join("; ")}>{hero.games}</td><td>{hero.wins}–{hero.games - hero.wins}</td><td>{winRate(hero)}</td><td>{hero.effectiveGames?.toFixed(1)}</td><td>{hero.currentGames}</td></tr>)}</tbody></table></div>
-        {!player.games && <p>No eligible league history before the cutoff.</p>}<h4>Public practice · previous {data.coverage.public.lookbackDays??30} days</h4>
-        <p className="dg-muted">{player.publicFresh ? 'Usable observations at this cutoff.' : 'Stale or unverified collection; excluded from scoring.'} Last successful collection: {stamp(player.lastPublicSuccessAt)}.</p>
+        {!player.games && <p>No eligible league history before the cutoff.</p>}<h4>Public practice · previous {data.coverage.public.lookbackDays??180} days</h4>
+        <p className="dg-muted">{player.publicFresh ? 'Usable observations at this cutoff.' : 'Stale or unverified collection; results excluded from performance scoring. Recorded practice can still support familiarity.'} Last successful collection: {stamp(player.lastPublicSuccessAt)}.</p>
         <div className="dg-chips">{player.publicHeroes.slice(0, 8).map(hero => <span key={hero.id}><HeroDisplay heroId={hero.id} heroName={names.get(hero.id)} iconSize={22} />{hero.games} games · {winRate(hero)}</span>)}</div>
         {!player.publicGames && <p className="dg-muted">No observed public games in this window. Collection gaps and private profiles are not treated as poor performance.</p>}
       </details>;
@@ -103,49 +107,67 @@ function Scouting({ data, config, onProfileSaved, report }) {
           <td>{key.split(':').map(id => names.get(Number(id))).join(' + ')}</td><td>{p.games}</td><td>{winRate(p)}</td><td>{p.effectiveGames.toFixed(1)}</td><td>{p.effectiveGames>=5?`${(100*p.effectiveWins/p.effectiveGames).toFixed(1)}%`:"Insufficient"}</td></tr>)}
       </tbody></table></div><p className="dg-muted">Historical associations can reflect team strength and player choices.</p></details>
     </section></div>
-    <section className="dg-panel"><h2>Private hero profiles</h2><p className="dg-muted">Set positions and capabilities you trust for patch {data.meta.current?.key || 'unknown'}. Profiles are saved per patch; historical profiles are curated with today's knowledge. Unclassified heroes stay unknown in composition analysis.</p>
+    {canManageProfiles && <section className="dg-panel"><h2>League hero profiles</h2><p className="dg-muted">Owner-managed positions and capabilities for patch {data.meta.current?.key || 'unknown'}. These shared profiles are separate from each team's private pool notes. Unclassified heroes stay unknown in composition analysis.</p>
       <Select inputId="dg-profile-hero" aria-label="Hero profile" styles={styles} options={data.heroes.map(option)}
         value={data.heroes.some(h => h.id === heroId) ? option(data.heroes.find(h => h.id === heroId)) : null} onChange={v => setHeroId(v.value)} />
       <form onSubmit={saveProfile}><fieldset><legend>Positions</legend><div className="dg-checks">{[1, 2, 3, 4, 5].map(role => <label key={role}>
         <input type="checkbox" checked={roles.includes(role)} onChange={() => setRoles(toggle(roles, role))} />Position {role}</label>)}</div></fieldset>
         <fieldset><legend>Composition traits</legend><div className="dg-checks">{TRAITS.map(tag => <label key={tag}><input type="checkbox" checked={tags.includes(tag)} onChange={() => setTags(toggle(tags, tag))} />{tag}</label>)}</div></fieldset>
         <button disabled={busy || !heroId || !data.meta.current} type="submit">{busy ? 'Saving…' : 'Save hero profile'}</button></form>
-    </section>
+    </section>}
   </div>;
 }
 
 export default function DraftGodPage() {
   const { user, loading: authLoading } = useAuth();
-  const allowed = user?.accountId === '49219700' && user?.canDraftGod;
+  const allowed = Boolean(user?.canDraftGod), localKey = `draftgod:last-open:${user?.accountId}`;
   const [setup, setSetup] = useState(null), [config, setConfig] = useState(null), [doc, setDoc] = useState(null);
-  const [data, setData] = useState(null), [tab, setTab] = useState('preparation'), [drafts, setDrafts] = useState([]);
+  const [data, setData] = useState(null), [tab, setTab] = useState('matchup'), [drafts, setDrafts] = useState([]);
+  const [workspaces, setWorkspaces] = useState([]), [workspaceId, setWorkspaceId] = useState(0), [canManage, setCanManage] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [saveStatus, setSaveStatus] = useState(''), [conflict, setConflict] = useState(false);
-  const [tick, setTick] = useState(0), [search, setSearch] = useState(''), [heroId, setHeroId] = useState(''), [playerId, setPlayerId] = useState('');
+  const [tick, setTick] = useState(0), [heroId, setHeroId] = useState(''), [playerId, setPlayerId] = useState('');
   const [editing, setEditing] = useState(null), [formatText, setFormatText] = useState(DEFAULT_FORMAT.actions.join(' '));
   const saved = useRef(null), inFlight = useRef(false), latest = useRef(null), generation = useRef(0);
   latest.current = doc;
-  const refreshList = useCallback(async () => setDrafts((await request('/drafts')).drafts), []);
-  const install = useCallback(async (document, token, signal) => {
-    const [catalog, context] = await Promise.all([request(`?seasonId=${document.state.config.seasonId}`), request('/context', { method: 'POST', body: JSON.stringify({ config: document.state.config }) })]);
+  const activeWorkspace = workspaces.find(w => w.id === workspaceId);
+  const canEdit = doc ? doc.canEdit !== false : canManage || activeWorkspace?.canEdit;
+  const refreshList = useCallback(async (scope = workspaceId) => setDrafts((await request(`/drafts?workspaceId=${scope}`)).drafts), [workspaceId]);
+  const refreshWorkspaces = useCallback(async () => { const result = await request('/workspaces'); setWorkspaces(result.workspaces); setCanManage(result.canManage); }, []);
+  const install = useCallback(async (document, token, signal, nextTab = 'scout') => {
+    const scope = document.workspaceId || 0;
+    const [catalog, context] = await Promise.all([request(`?seasonId=${document.state.config.seasonId}${scope ? `&workspaceId=${scope}` : ''}`),
+      request('/context', { method: 'POST', body: JSON.stringify({ config: document.state.config, workspaceId: scope || null }) })]);
     if (token !== generation.current || signal?.aborted) return;
     saved.current = { id: document.id, signature: signature(document), revision: document.revision };
-    setSetup(catalog); setData(context); setConfig(document.state.config); setDoc(document); setFormatText(document.state.config.format.actions.join(' '));
-    setConflict(false); setSaveStatus('Saved'); setEditing(null); setHeroId(''); setPlayerId(''); setTab('live');
-    try { localStorage.setItem('draftgod:last-open:49219700', String(document.id)); } catch { /* Optional browser preference. */ }
-  }, []);
+    setSetup(catalog); setData(context); setConfig(document.state.config); setDoc(document); setWorkspaceId(scope);
+    setFormatText(document.state.config.format.actions.join(' ')); setConflict(false); setSaveStatus(document.canEdit === false ? 'View only' : 'Saved');
+    setEditing(null); setHeroId(''); setPlayerId(''); setTab(nextTab);
+    try { localStorage.setItem(localKey, String(document.id)); } catch { /* Optional browser preference. */ }
+    setDrafts((await request(`/drafts?workspaceId=${scope}`)).drafts);
+  }, [localKey]);
   useEffect(() => {
     if (!allowed) return undefined;
     const controller = new AbortController(), token = ++generation.current; setBusy(true);
-    Promise.all([request('', { signal: controller.signal }), request('/drafts', { signal: controller.signal })]).then(async ([catalog, list]) => {
+    (async () => {
+      const scopes = await request('/workspaces', { signal: controller.signal });
       if (controller.signal.aborted) return;
-      setSetup(catalog); setDrafts(list.drafts); if (catalog.seasonId) setConfig(initialConfig(catalog));
-      let last; try { last = Number(localStorage.getItem('draftgod:last-open:49219700')); } catch { /* Optional preference. */ }
-      if (list.drafts.some(d => d.id === last)) await install(await request(`/drafts/${last}`, { signal: controller.signal }), token, controller.signal);
-    }).catch(e => { if (!controller.signal.aborted) setError(e.message); }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
+      setWorkspaces(scopes.workspaces); setCanManage(scopes.canManage);
+      const scope = scopes.workspaces[0]?.id || 0; setWorkspaceId(scope);
+      const catalog = await request(scope ? `?workspaceId=${scope}` : '', { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setSetup(catalog); if (catalog.seasonId) setConfig(initialConfig(catalog));
+      const plans = (await request(`/drafts?workspaceId=${scope}`)).drafts; setDrafts(plans);
+      let last; try { last = Number(localStorage.getItem(localKey)); } catch { /* Optional preference. */ }
+      last ||= plans[0]?.id;
+      if (last) {
+        try { await install(await request(`/drafts/${last}`, { signal: controller.signal }), token, controller.signal); }
+        catch (e) { if (![403, 404].includes(e.status)) throw e; }
+      }
+    })().catch(e => { if (!controller.signal.aborted) setError(e.message); }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => controller.abort();
-  }, [allowed, install]);
+  }, [allowed, install, localKey]);
   useEffect(() => {
-    if (!allowed || !doc || conflict || signature(doc) === saved.current?.signature) return undefined;
+    if (!allowed || !doc || doc.canEdit === false || conflict || signature(doc) === saved.current?.signature) return undefined;
     setSaveStatus('Unsaved changes');
     const timer = setTimeout(async () => {
       if (inFlight.current) return;
@@ -165,136 +187,98 @@ export default function DraftGodPage() {
     const warn = e => { e.preventDefault(); e.returnValue = ''; }; window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [doc]);
-  const liveConfig = doc?.state.config, liveBoard = doc?.state.board;
-  const model = useMemo(() => data && liveConfig ? analyzeDraft(data, liveConfig, liveBoard) : null, [data, liveConfig, liveBoard]);
-  const recommendationModel = useMemo(() => model && editing !== null ? analyzeDraft(data, doc.state.config, doc.state.board.slice(0, editing)) : model, [model, editing, data, doc]);
+  const liveConfig = doc?.state.config, liveBoard = doc?.state.board, poolNotes = doc?.state.plan?.pools;
+  const plannedData = useMemo(() => data && liveConfig ? applyDraftPlan(data, liveConfig, poolNotes ? { pools: poolNotes } : undefined) : data, [data, liveConfig, poolNotes]);
+  const model = useMemo(() => plannedData && liveConfig ? analyzeDraft(plannedData, liveConfig, liveBoard) : null, [plannedData, liveConfig, liveBoard]);
+  const recommendationModel = useMemo(() => model && editing !== null ? analyzeDraft(plannedData, liveConfig, liveBoard.slice(0, editing)) : model, [model, editing, plannedData, liveConfig, liveBoard]);
   const action = editing !== null ? model?.sequence[editing] : model?.action;
-  const heroes = useMemo(() => { if (!data || !doc) return []; const used = new Set(doc.state.board.filter((_, i) => i !== editing).map(row => row.heroId));
-    return data.heroes.filter(h => !used.has(h.id) && h.name.toLowerCase().includes(search.toLowerCase())); }, [data, doc, editing, search]);
-  const names = useMemo(() => new Map((data?.heroes || []).map(h => [h.id, h.name])), [data]);
-  const canLeave = () => !inFlight.current && (!doc || signature(doc) === saved.current?.signature || window.confirm('This draft has unsaved changes. Continue without saving them?'));
-  async function refreshContext(nextConfig) {
-    setBusy(true);
-    try {
-      const context=await request('/context',{method:'POST',body:JSON.stringify({config:nextConfig})});
-      setData(context);setDoc(current=>({...current,state:{...current.state,config:nextConfig,modelVersion:MODEL_VERSION}}));
-    } finally { setBusy(false); }
-  }
-  async function chooseSeason(id) {
-    setBusy(true); setError(''); try { const catalog = await request(`?seasonId=${id}`); setSetup(catalog); setConfig(initialConfig(catalog)); setFormatText(DEFAULT_FORMAT.actions.join(' ')); }
+  const heroes = useMemo(() => { if (!data || !doc) return []; const used = new Set(doc.state.board.filter((_, i) => i !== editing).map(row => row.heroId)); return data.heroes.filter(h => !used.has(h.id)); }, [data, doc, editing]);
+  const canLeave = () => !inFlight.current && (!doc || signature(doc) === saved.current?.signature || window.confirm('This plan has unsaved changes. Continue without saving them?'));
+  async function selectWorkspace(scope) {
+    if (!canLeave()) return; setBusy(true); setError(''); ++generation.current;
+    try { const catalog = await request(scope ? `?workspaceId=${scope}` : ''); setWorkspaceId(scope); setSetup(catalog); setConfig(initialConfig(catalog)); setDoc(null); setData(null); saved.current = null; setTab('matchup'); await refreshList(scope); }
     catch (e) { setError(e.message); } finally { setBusy(false); }
   }
-  function chooseTeam(side, key) { const team = setup.teams.find(t => t.key === key); setConfig(current => ({ ...current,
-    [side === 'our' ? 'ourTeam' : 'opponentTeam']: key, lineups: { ...current.lineups, [side]: (team?.roster.players || []).slice(0, 5).map((p, index) => ({ id: p.id, role: index + 1 })) } })); }
+  async function refreshContext(nextConfig) {
+    if (!canEdit) return;
+    setBusy(true);
+    try { const context = await request('/context', { method: 'POST', body: JSON.stringify({ config: nextConfig, workspaceId: doc.workspaceId }) }); setData(context); setDoc(current => ({ ...current, state: { ...current.state, config: nextConfig, modelVersion: MODEL_VERSION } })); }
+    finally { setBusy(false); }
+  }
+  async function chooseSeason(id) {
+    setBusy(true); setError(''); try { const catalog = await request(`?seasonId=${id}`); setSetup(catalog); setConfig(initialConfig(catalog)); setFormatText(DEFAULT_FORMAT.actions.join(' ')); } catch (e) { setError(e.message); } finally { setBusy(false); }
+  }
+  function chooseTeam(side, key) { const team = setup.teams.find(t => t.key === key); setConfig(current => ({ ...current, [side === 'our' ? 'ourTeam' : 'opponentTeam']: key, lineups: { ...current.lineups, [side]: (team?.roster.players || []).slice(0, 5).map((p, index) => ({ id: p.id, role: index + 1 })) } })); }
   async function startDraft(e) {
     e.preventDefault(); if (!canLeave()) return; setBusy(true); setError(''); const token = ++generation.current;
     try {
+      let scope = workspaceId;
+      if (!scope) { scope = (await request('/workspaces', { method: 'POST', body: JSON.stringify({ seasonId: config.seasonId, teamKey: config.ourTeam }) })).workspace.id; await refreshWorkspaces(); }
       const format = { id: formatText.trim() === DEFAULT_FORMAT.actions.join(' ') ? DEFAULT_FORMAT.id : 'custom-v1', name: 'League draft', actions: formatText.trim().toUpperCase().split(/\s+/) };
-      validateFormat(format); const state = { version: 1, modelVersion: MODEL_VERSION, config: { ...config, format }, board: [], undo: [], redo: [] }; validateDraftState(state);
-      if (doc?.state.board.length && !window.confirm('Start a new draft? Your previous draft remains in Saved drafts.')) return;
-      const context = await request('/context', { method: 'POST', body: JSON.stringify({ config: state.config }) });
+      validateFormat(format); const state = { version: 1, modelVersion: MODEL_VERSION, config: { ...config, format }, plan: emptyDraftPlan(), board: [], undo: [], redo: [] }; validateDraftState(state);
+      const context = await request('/context', { method: 'POST', body: JSON.stringify({ config: state.config, workspaceId: scope }) });
       const name = `${context.teams[config.ourTeam].name} vs ${context.teams[config.opponentTeam].name}`.slice(0, 100);
-      const created = await request('/drafts', { method: 'POST', body: JSON.stringify({ name, state }) }); if (generation.current !== token) return;
-      saved.current = { id: created.id, signature: signature(created), revision: created.revision }; setData(context); setDoc(created); setConflict(false); setSaveStatus('Saved');
-      setTab('live'); setEditing(null); setHeroId(''); setPlayerId(''); try { localStorage.setItem('draftgod:last-open:49219700', String(created.id)); } catch { /* Optional preference. */ }
-      await refreshList();
+      const created = await request('/drafts', { method: 'POST', body: JSON.stringify({ name, state, workspaceId: scope, inheritPools: true }) }); if (generation.current !== token) return;
+      saved.current = { id: created.id, signature: signature(created), revision: created.revision }; setWorkspaceId(scope); setData(context); setDoc(created); setConflict(false); setSaveStatus('Saved'); setTab('scout'); setEditing(null); setHeroId(''); setPlayerId('');
+      try { localStorage.setItem(localKey, String(created.id)); } catch { /* Optional browser preference. */ } await refreshList(scope);
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
-  async function openDraft(id) { if (!canLeave()) return; setBusy(true); setError(''); const token = ++generation.current;
-    try { await install(await request(`/drafts/${id}`), token); } catch (e) { setError(e.message); } finally { setBusy(false); } }
-  async function cloneDraft() { if (!doc) return; setBusy(true); setError(''); const token = ++generation.current;
-    try { const copy = await request('/drafts', { method: 'POST', body: JSON.stringify({ name: `${doc.name.slice(0, 85)} · alternative`, state: doc.state }) }); await install(copy, token); await refreshList(); }
-    catch (e) { setError(e.message); } finally { setBusy(false); } }
+  async function openDraft(id) { if (!canLeave()) return; setBusy(true); setError(''); const token = ++generation.current; try { await install(await request(`/drafts/${id}`), token); } catch (e) { setError(e.message); } finally { setBusy(false); } }
+  async function cloneDraft() { if (!doc || !canEdit) return; setBusy(true); setError(''); const token = ++generation.current;
+    try { const copy = await request('/drafts', { method: 'POST', body: JSON.stringify({ workspaceId: doc.workspaceId, name: `${doc.name.slice(0, 85)} · alternative`, state: doc.state }) }); await install(copy, token, null, 'live'); }
+    catch (e) { setError(e.message); } finally { setBusy(false); }
+  }
+  function changePlan(nextPlan) { if (!canEdit) return; try { validateDraftState({ ...doc.state, plan: nextPlan }); setDoc(current => ({ ...current, state: { ...current.state, plan: nextPlan } })); } catch (e) { setError(e.message); } }
   function changeBoard(board) {
+    if (!canEdit) return;
     try { const next = { ...doc.state, board, undo: [...(doc.state.undo || []), doc.state.board].slice(-40), redo: [] }; validateDraftState(next);
-      if (!analyzeDraft(data, next.config, next.board).valid) throw new Error('These picks cannot be assigned to five different players in their configured positions. Adjust the assignment or hero profile.');
-      setDoc(current => ({ ...current, state: next })); setEditing(null); setHeroId(''); setPlayerId(''); setSearch(''); setError('');
+      if (!analyzeDraft(plannedData, next.config, next.board).valid) throw new Error('These picks cannot be assigned to different players in their configured positions. Adjust the player assignment or confirm your own comfort pool.');
+      setDoc(current => ({ ...current, state: next })); setEditing(null); setHeroId(''); setPlayerId(''); setError('');
     } catch (e) { setError(e.message); }
   }
-  function applyHero(id) { if (!action || !id) return; const entry = { heroId: Number(id), playerId: action.type === 'pick' ? Number(playerId) || null : null };
-    const next = [...doc.state.board]; if (editing !== null) next[editing] = entry; else next.push(entry); changeBoard(next); }
-  function travel(direction) { const stack = doc.state[direction] || []; if (!stack.length) return; const other = direction === 'undo' ? 'redo' : 'undo';
+  function applyHero(id) { if (!action || !id) return; const entry = { heroId: Number(id), playerId: action.type === 'pick' ? Number(playerId) || null : null }; const next = [...doc.state.board]; if (editing !== null) next[editing] = entry; else next.push(entry); changeBoard(next); }
+  function travel(direction) { if (!canEdit) return; const stack = doc.state[direction] || []; if (!stack.length) return; const other = direction === 'undo' ? 'redo' : 'undo';
     setDoc(current => ({ ...current, state: { ...current.state, board: stack.at(-1), [direction]: stack.slice(0, -1), [other]: [...(current.state[other] || []), current.state.board].slice(-40) } })); setEditing(null); setHeroId(''); setPlayerId(''); }
   if (authLoading) return <p>Loading…</p>;
   if (!allowed) return <Navigate to="/" replace />;
-  return <div className="ui-page dg-page"><header className="dg-header"><div><p className="dg-eyebrow">Private workspace · {user.personaname}</p><h1>Draft God</h1><p className="dg-muted">Prepare the matchup. Build the draft. Keep the evidence in view.</p></div>
-    {doc && <div className="dg-save"><label htmlFor="dg-draft-name">Draft name</label><input id="dg-draft-name" maxLength={100} value={doc.name} onChange={e => setDoc(current => ({ ...current, name: e.target.value }))} />
-      <span role="status">{saveStatus}</span><button disabled={busy || inFlight.current} onClick={cloneDraft}>Save alternative</button>
-      {saveStatus === 'Save failed' && !conflict && <button onClick={() => setTick(n => n + 1)}>Retry save</button>}</div>}</header>
+  return <div className={`ui-page dg-page${['live', 'game'].includes(tab) ? ' dg-live-page' : ''}`}>
+    <header className="dg-header"><div><h1>Draft God</h1><p className="dg-muted">{activeWorkspace?.name || 'Private workspace'} · {canEdit ? 'Editor' : 'View only'}</p></div>
+      {doc && <div className="dg-save"><label htmlFor="dg-draft-name">Plan name</label><input id="dg-draft-name" maxLength={100} value={doc.name} disabled={!canEdit} onChange={e => setDoc(current => ({ ...current, name: e.target.value }))} />
+        <span role="status">{saveStatus}</span>{canEdit ? <button disabled={busy || inFlight.current} onClick={cloneDraft}>Save alternative</button> : <button disabled={busy} onClick={() => openDraft(doc.id)}>Refresh plan</button>}{saveStatus === 'Save failed' && !conflict && <button onClick={() => setTick(n => n + 1)}>Retry save</button>}</div>}
+    </header>
+    {['matchup', 'saved'].includes(tab) && <div className="dg-workspace-bar"><label>Team workspace<select aria-label="Team workspace" value={workspaceId} disabled={busy || inFlight.current} onChange={e => selectWorkspace(Number(e.target.value))}>
+      {canManage && <option value={0}>New matchup / private archive</option>}{workspaces.map(w => <option key={w.id} value={w.id}>{w.name}{w.canEdit ? '' : ' · view only'}</option>)}</select></label>
+      <span className="dg-muted">{activeWorkspace ? 'Private to invited members' : 'New team plans begin private to you'}</span></div>}
     {error && <div className="dg-error" role="alert">{error}<button onClick={() => setError('')}>Dismiss</button></div>}
-    {conflict && <p role="alert" className="dg-warning">Autosave paused: another tab changed this draft. Reopen the saved version or save an alternative.</p>}
-    {doc?.state.modelVersion && doc.state.modelVersion !== MODEL_VERSION && <p className="dg-warning">This draft was saved with {doc.state.modelVersion}. Analysis is now using {MODEL_VERSION}.</p>}
-    <nav className="ui-tabs dg-tabs" aria-label="Draft God sections">{[['preparation', 'Preparation'], ['live', 'Live draft'], ['scouting', 'Scouting'], ['overview', 'Matchup overview']].map(([key, label]) =>
-      <button key={key} className="ui-tab" aria-pressed={tab === key} disabled={key !== 'preparation' && (!doc || busy)} onClick={() => setTab(key)}>{label}</button>)}</nav>
-    {busy && <p role="status">Loading private draft data…</p>}
-    {tab === 'preparation' && <div className="dg-preparation"><section className="dg-panel"><h2>Matchup preparation</h2>
-      {setup && config ? <form onSubmit={startDraft}><div className="dg-settings"><label>Season<select disabled={busy} value={setup.seasonId || ''} onChange={e => chooseSeason(Number(e.target.value))}>
-        {setup.seasons.map(s => <option key={s.id} value={s.id}>{s.name} · {s.status}</option>)}</select></label>
-        {['our', 'opponent'].map(side => <label key={side}>{side === 'our' ? 'Your team' : 'Opponent'}<select disabled={busy} value={config[side === 'our' ? 'ourTeam' : 'opponentTeam']} onChange={e => chooseTeam(side, e.target.value)}>
-          <option value="">Select team</option>{setup.teams.map(t => <option key={t.key} value={t.key}>{t.group ? `${t.group} · ` : ''}{t.name}{t.teamId ? ` (${t.teamId})` : ' · awaiting team ID'}</option>)}</select></label>)}
-        <label>Outcome evidence<select value={config.metaMode || 'adaptive'} disabled={busy} onChange={e=>setConfig({...config,metaMode:e.target.value})}><option value="adaptive">Adaptive across patches</option><option value="current">Current patch only</option><option value="recent">Last 30 days, patch adjusted</option></select></label>
-        <label>Pick order<select value={String(config.firstPick)} disabled={busy} onChange={e => setConfig({ ...config, firstPick: e.target.value === 'true' })}><option value="true">We have first pick</option><option value="false">We have second pick</option></select></label>
-        <label>Map side<select value={String(config.radiant)} disabled={busy} onChange={e => setConfig({ ...config, radiant: e.target.value === 'true' })}><option value="true">We are Radiant</option><option value="false">We are Dire</option></select></label>
-        <label>Use data before (your local time)<input type="datetime-local" required value={localTime(config.asOf)} disabled={busy} onChange={e => { if (e.target.value) setConfig({ ...config, asOf: new Date(e.target.value).toISOString() }); }} /></label></div>
-        <p className="dg-muted">The cutoff is frozen with the draft. Historical scouting excludes future results and undated games. Date-only matches on the cutoff day are excluded too.</p>
-        <div className="dg-two-columns">{['our', 'opponent'].map(side => <LineupEditor key={`${setup.seasonId}:${side}:${config[side === 'our' ? 'ourTeam' : 'opponentTeam']}`} side={side} config={config} setup={setup} knownPlayers={Object.values(data?.players || {})} onChange={setConfig} disabled={busy} />)}</div>
-        <details className="dg-format"><summary>Draft sequence · {DEFAULT_FORMAT.id}</summary><p className="dg-muted">Verify this order for the league's patch. A = first-pick team, B = second-pick team; P = pick, B = ban. Each side needs five picks.</p>
-          <label>Action sequence<textarea rows={3} value={formatText} onChange={e => setFormatText(e.target.value)} /></label><button type="button" onClick={() => setFormatText(DEFAULT_FORMAT.actions.join(' '))}>Restore league CM order</button></details>
-        <button className="ui-button-primary" type="submit" disabled={busy || setup.teams.length < 2}>Confirm lineups & start draft</button>
-      </form> : !busy && <p>No seasons available yet.</p>}</section>
-      <section className="dg-panel"><h2>Saved drafts</h2><p className="dg-muted">Your 50 most recently updated drafts.</p><button disabled={busy} onClick={() => refreshList().catch(e => setError(e.message))}>Refresh saved drafts</button>
-        {!drafts.length && <p className="dg-muted">Drafts autosave after you start. Alternatives keep their own boards.</p>}<div className="dg-saved-list">{drafts.map(d => <article key={d.id}><div><strong>{d.name}</strong><small>Updated {stamp(d.updatedAt)}</small></div>
-          <button disabled={busy || inFlight.current} onClick={() => openDraft(d.id)}>Open</button><button disabled={busy || inFlight.current} onClick={async () => {
-            if (!window.confirm(`Delete saved draft “${d.name}”?`)) return; try { await request(`/drafts/${d.id}`, { method: 'DELETE' }); if (doc?.id === d.id) { setDoc(null); setData(null); saved.current = null; } await refreshList(); } catch (e) { setError(e.message); }
-          }}>Delete</button></article>)}</div></section>
-    </div>}
-    {doc && data && model && tab !== 'preparation' && <><section className="dg-context-bar"><strong>{data.teams[doc.state.config.ourTeam].name} vs {data.teams[doc.state.config.opponentTeam].name}</strong>
-      <span>{data.season.name} · before {stamp(data.asOf)}</span><span>{data.coverage.matches} historical games</span><span className={data.coverage.public.status === 'fresh' ? '' : 'dg-warning'}>Public data: {data.coverage.public.status}</span>
-      <details><summary>Data coverage & method</summary><p>{data.coverage.excludedUndated} undated games excluded. Dated history covers up to five years. Outcomes are discounted for recency and patch boundaries; familiarity is tracked separately. Public input covers the prior {data.coverage.public.lookbackDays??30} days. Latest public match: {stamp(data.coverage.public.latestMatchAt)}.</p>
-        <p>{MODEL_VERSION}. This is a heuristic assessment, not a win probability. Small samples are smoothed toward neutral. Historical matchups are associations. Roles and traits come from your private hero profiles.</p>
-        <p>Change the cutoff in Preparation and start a new draft to use another snapshot.</p></details></section>
-      {tab === 'overview' ? <DraftIntelligence data={data} config={doc.state.config} model={model} request={request} onRefresh={refreshContext} report={setError} busy={busy} /> : tab === 'scouting' ? <Scouting data={data} config={doc.state.config} report={setError} onProfileSaved={(id, profile) => setData(current => ({ ...current, heroProfiles: { ...current.heroProfiles, [id]: profile } }))} />
-        : <div className="dg-live-grid"><div className="dg-live-main"><section className="dg-panel dg-board-panel"><div className="dg-board-heading"><h2>Live draft</h2><div className="dg-controls">
-          <button disabled={!doc.state.undo?.length || busy} onClick={() => travel('undo')}>Undo</button><button disabled={!doc.state.redo?.length || busy} onClick={() => travel('redo')}>Redo</button>
-          <button disabled={!doc.state.board.length || busy} onClick={() => { if (window.confirm('Clear this board? You can undo this change.')) changeBoard([]); }}>Clear board</button></div></div>
-          <div className="dg-assessment"><strong>{model.score === null ? 'Assignment conflict' : `${model.score}/100`}</strong><span>Draft assessment · confidence {model.confidence}</span><small>Not a win probability</small><progress max={100} value={model.score ?? 50} aria-label="Draft assessment" /></div>
-          <div className="dg-board-sides">{['our', 'opponent'].map(side => {
-            const team = data.teams[side === 'our' ? doc.state.config.ourTeam : doc.state.config.opponentTeam], radiant = (side === 'our') === doc.state.config.radiant;
-            return <section key={side} className={`dg-team-board ${radiant ? 'dg-radiant' : 'dg-dire'}`}><h3>{team.name}<small>{radiant ? 'Radiant' : 'Dire'} · {(side === 'our') === doc.state.config.firstPick ? 'First pick' : 'Second pick'}</small></h3>
-              <div className="dg-picks">{model.sequence.filter(s => s.side === side && s.type === 'pick').map((step, index) => {
-                const slot = doc.state.board[step.index], inferred = model.assigned[side].assignments.find(p => p.heroId === slot?.heroId);
-                return <button type="button" key={step.index} disabled={!slot || busy} className={editing === step.index ? 'dg-selected' : ''}
-                  onClick={() => { setEditing(step.index); setHeroId(String(slot.heroId)); setPlayerId(String(slot.playerId || '')); }} aria-label={slot ? `Edit pick ${names.get(slot.heroId)}` : 'Empty pick'}>
-                  {slot ? <><HeroDisplay heroId={slot.heroId} heroName={names.get(slot.heroId)} iconSize={38} link={false} /><small>{slot.playerId ? data.players[slot.playerId]?.name : inferred ? `Flex · ${data.players[inferred.playerId]?.name}` : 'Flex'}</small></> : <span>Pick {index + 1}</span>}</button>;
-              })}</div><div className="dg-bans"><span>Bans</span>{model.sequence.filter(s => s.side === side && s.type === 'ban').map(step => {
-                const slot = doc.state.board[step.index]; return <button type="button" key={step.index} disabled={!slot || busy} onClick={() => { setEditing(step.index); setHeroId(String(slot.heroId)); setPlayerId(''); }} aria-label={slot ? `Edit ban ${names.get(slot.heroId)}` : 'Empty ban'}>
-                  {slot ? <HeroDisplay heroId={slot.heroId} heroName={names.get(slot.heroId)} iconSize={25} showName={false} link={false} /> : '—'}</button>;
-              })}</div></section>;
-          })}</div>
-          <div className="dg-timeline" aria-label="Draft action order">{model.sequence.map(step => <span key={step.index} className={step.index === (editing ?? doc.state.board.length) ? 'dg-current-step' : step.index < doc.state.board.length ? 'dg-complete-step' : ''} title={`${step.side === 'our' ? 'Your team' : 'Opponent'} ${step.type}`}>{step.side === 'our' ? 'Us' : 'Opp'} {step.type === 'pick' ? 'P' : 'B'}</span>)}</div>
-        </section>
-        <section className="dg-panel dg-action-panel"><h2>{action ? `${editing !== null ? 'Edit' : 'Next'}: ${action.side === 'our' ? 'your' : 'opponent'} ${action.type}` : 'Draft complete'}</h2>
-          {editing !== null && <button onClick={() => { setEditing(null); setHeroId(''); setPlayerId(''); }}>Cancel edit</button>}
-          {action && <><div className="dg-controls"><label htmlFor="dg-hero-search">Find hero</label><input id="dg-hero-search" placeholder="Search heroes…" value={search} onChange={e => setSearch(e.target.value)} />
-            {action.type === 'pick' && <label>Assign player<select value={playerId} onChange={e => setPlayerId(e.target.value)}><option value="">Flex / unassigned</option>
-              {doc.state.config.lineups[action.side].filter(p => !doc.state.board.some((entry, i) => i !== editing && model.sequence[i].side === action.side && model.sequence[i].type === 'pick' && entry.playerId === p.id))
-                .map(p => <option key={p.id} value={p.id}>{data.players[p.id].name}{p.role ? ` · Pos ${p.role}` : ''}</option>)}</select></label>}
-            <button className="ui-button-primary" disabled={!heroId || busy} onClick={() => applyHero(Number(heroId))}>{editing !== null ? 'Update action' : `Confirm ${action.type}`}</button></div>
-            <div className="dg-hero-grid">{heroes.map(hero => <button type="button" key={hero.id} className={Number(heroId) === hero.id ? 'dg-selected' : ''} onClick={() => setHeroId(String(hero.id))}>
-              <HeroDisplay heroId={hero.id} heroName={hero.name} link={false} iconSize={30} /></button>)}</div></>}
-        </section></div>
-        <aside className="dg-live-aside"><section className="dg-panel"><h2>Pool pressure</h2>{['our','opponent'].map(side=><div key={side}><h3>{side==='our'?'Your lineup':'Opponent'} ? {model.pressure[side].supported}/5 supported</h3><div className="dg-chips">{model.pressure[side].players.map(p=><span key={p.id}>{data.players[p.id]?.name}: {p.options} options</span>)}</div></div>)}<p className="dg-muted">Distinct-player coverage from observed pools, not a limit on playable heroes. Shared options cannot cover multiple players at once.</p>
-          {action?.type==='ban'&&heroId&&(()=>{const target=action.side==='our'?'opponent':'our';const impact=banImpact(recommendationModel.pressure[target],Number(heroId));return <p className="dg-warning">Selected ban: {impact.players.length} players lose an observed option; supported coverage {impact.before} ? {impact.after}/5.</p>;})()}</section><section className="dg-panel"><h2>{action ? action.type === 'ban' ? 'Ban priorities' : 'Pick priorities' : 'Final assessment'}</h2><p className="dg-muted">Priority scores rank options; they are not probabilities. Flex suggestions reserve different players for each pick.</p>
-          {(recommendationModel?.recommendations || []).filter(r => !doc.state.board.some((entry, i) => i !== editing && entry.heroId === r.heroId)).slice(0, 5).map(rec =>
-            <article key={rec.heroId} className="dg-recommendation"><div><HeroDisplay heroId={rec.heroId} heroName={names.get(rec.heroId)} iconSize={30} /><strong>{rec.priority}/100</strong></div>
-              <p>{data.players[rec.playerId]?.name}{rec.role ? ` · Pos ${rec.role}` : ''} · {rec.confidence} evidence</p><ul>{rec.reasons.slice(0, 3).map(reason => <li key={reason}>{reason}</li>)}</ul>
-              <button disabled={busy || !action} onClick={() => { setHeroId(String(rec.heroId)); setPlayerId(''); setSearch(''); }}>Choose hero</button></article>)}
-          {action && !recommendationModel?.recommendations.length && <p>No supported options for the current lineup and role constraints.</p>}{!action && <p>Review this draft or save an alternative to explore another line.</p>}
-        </section><section className="dg-panel"><h2>Composition</h2>{['our', 'opponent'].map(side => <div key={side} className="dg-composition"><h3>{side === 'our' ? 'Your team' : 'Opponent'}</h3>
-          <div className="dg-chips">{TRAITS.filter(tag => model.compositions[side].counts[tag]).map(tag => <span key={tag}>{tag} ×{model.compositions[side].counts[tag]}</span>)}</div><p className="dg-muted">
-            {model.compositions[side].unknown ? `${model.compositions[side].unknown} picks have unclassified traits.` : model.compositions[side].total ? `Not represented: ${TRAITS.filter(t => !model.compositions[side].counts[t]).join(', ') || 'all tracked traits covered'}.` : 'No picks yet.'}</p></div>)}</section>
-          <details className="dg-panel"><summary>Assessment evidence</summary>{model.contributions.map(row => <p key={row.label}>{row.label}: {row.delta >= 0 ? '+' : ''}{row.delta.toFixed(1)}</p>)}<p className="dg-muted">Unknown samples stay neutral. Map side does not add an automatic advantage.</p></details>
-        </aside></div>}
+    {conflict && <p role="alert" className="dg-warning">Autosave paused: another tab changed this plan. Reopen the saved version or save an alternative.</p>}
+    <nav className="ui-tabs dg-tabs" aria-label="Draft God sections">{[['matchup', 'Matchup'], ['scout', 'Scout & plan'], ['live', 'Practice draft'], ['game', 'Live game draft'], ['saved', 'Saved plans'], ['analysis', 'Analysis']].map(([key, label]) =>
+      <button key={key} className="ui-tab" aria-pressed={tab === key} disabled={!['matchup', 'saved'].includes(key) && (!doc || busy)} onClick={() => setTab(key)}>{label}</button>)}</nav>
+    {busy && <p role="status">Loading workspace…</p>}
+    {tab === 'matchup' && <section className="dg-panel"><h2>Prepare a matchup</h2>{setup && config ? <form onSubmit={startDraft}>
+      <div className="dg-settings"><label>Season<select disabled={busy || Boolean(workspaceId)} value={setup.seasonId || ''} onChange={e => chooseSeason(Number(e.target.value))}>{setup.seasons.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        {['our', 'opponent'].map(side => <label key={side}>{side === 'our' ? 'Our team' : 'Opponent'}<select disabled={busy || side === 'our' && Boolean(workspaceId)} value={config[side === 'our' ? 'ourTeam' : 'opponentTeam']} onChange={e => chooseTeam(side, e.target.value)}>
+          <option value="">Select team</option>{setup.teams.filter(t => side === 'our' || t.key !== config.ourTeam).map(t => <option key={t.key} value={t.key}>{t.group ? `${t.group} · ` : ''}{t.name}</option>)}</select></label>)}</div>
+      <details className="dg-lineup-confirm" open={!config.lineups.our.length || !config.lineups.opponent.length}><summary>Confirm players & positions</summary><div className="dg-two-columns">{['our', 'opponent'].map(side => <LineupEditor key={`${setup.seasonId}:${side}:${config[side === 'our' ? 'ourTeam' : 'opponentTeam']}`} side={side} config={config} setup={setup} knownPlayers={Object.values(data?.players || {})} onChange={setConfig} disabled={busy} />)}</div></details>
+      <details className="dg-format"><summary>Pick order & advanced setup</summary><div className="dg-settings"><label>Pick order<select value={String(config.firstPick)} onChange={e => setConfig({ ...config, firstPick: e.target.value === 'true' })}><option value="true">We have first pick</option><option value="false">We have second pick</option></select></label>
+        <label>Data cutoff<input type="datetime-local" required value={localTime(config.asOf)} onChange={e => { if (e.target.value) setConfig({ ...config, asOf: new Date(e.target.value).toISOString() }); }} /></label></div>
+        <label>Draft sequence<textarea rows={2} value={formatText} onChange={e => setFormatText(e.target.value)} /></label><button type="button" onClick={() => setFormatText(DEFAULT_FORMAT.actions.join(' '))}>Restore league CM order</button></details>
+      <button type="submit" className="ui-button-primary" disabled={busy || !canEdit || setup.teams.length < 2}>Create match plan</button>
+      <p className="dg-muted">Lineups populate from the selected teams. Plans stay private until workspace members are added.</p>
+    </form> : !busy && <p>No seasons available yet.</p>}</section>}
+    {tab === 'saved' && <div className="dg-preparation"><section className="dg-panel"><div className="dg-controls"><h2>Saved plans</h2><button disabled={busy} onClick={() => refreshList().catch(e => setError(e.message))}>Refresh plans</button></div>
+      {!drafts.length && <p className="dg-muted">Create a matchup to start a saved preparation plan.</p>}<div className="dg-saved-list">{drafts.map(d => <article key={d.id}><div><strong>{d.name}</strong><small>Updated {stamp(d.updatedAt)}{d.canEdit === false ? ' · view only' : ''}</small></div><button disabled={busy || inFlight.current} onClick={() => openDraft(d.id)}>Open</button>
+        {d.canEdit !== false && <button disabled={busy || inFlight.current} onClick={async () => { if (!window.confirm(`Delete plan “${d.name}”?`)) return; try { await request(`/drafts/${d.id}`, { method: 'DELETE' }); if (doc?.id === d.id) { setDoc(null); setData(null); saved.current = null; } await refreshList(); } catch (e) { setError(e.message); } }}>Delete</button>}</article>)}</div>
+    </section>{canManage && workspaceId > 0 && <DraftWorkspaceAccess workspaceId={workspaceId} request={request} report={setError} onUpdated={refreshWorkspaces} />}</div>}
+    {doc && data && model && !['matchup', 'saved'].includes(tab) && <>
+      <section className="dg-context-bar"><strong>{data.teams[doc.state.config.ourTeam].name} vs {data.teams[doc.state.config.opponentTeam].name}</strong><span>{data.season.name}</span>
+        <details><summary>Scouting updated {stamp(data.analytics?.generatedAt || data.generatedAt)}{data.analytics?.stale ? ' · refresh overdue' : ''}</summary><p>Data before {stamp(data.asOf)} · {data.coverage.matches} historical games · Public collection: {data.coverage.public.status}. Private profiles and missing games are not treated as poor performance. Historical positions are not inferred from today's roster order.</p></details></section>
+      {tab === 'scout' && <DraftPrep key={doc.id} data={data} config={doc.state.config} plan={doc.state.plan} canEdit={canEdit} busy={busy} report={setError} onChange={changePlan} onDraft={() => setTab('live')} onRefresh={() => refreshContext({ ...doc.state.config, asOf: new Date().toISOString() }).catch(e => setError(e.message))} />}
+      {tab === 'game' && <DraftGame key={doc.id} data={plannedData} config={doc.state.config} plan={doc.state.plan} onPlan={() => setTab('scout')} />}
+      {tab === 'analysis' && <><p className="dg-muted">Advanced observations and experimental models. Prediction scores are not win probabilities.</p><DraftIntelligence data={data} config={doc.state.config} model={model} request={request} onRefresh={refreshContext} report={setError} busy={busy || !canEdit} canManageProfiles={canManage} />
+        <details className="dg-panel dg-detailed-scouting"><summary>Detailed player history & hero profiles</summary><Scouting data={data} config={doc.state.config} report={setError} canManageProfiles={canManage} onProfileSaved={(id, profile) => setData(current => ({ ...current, heroProfiles: { ...current.heroProfiles, [id]: profile } }))} /></details></>}
+      {tab === 'live' && <DraftLive data={plannedData} state={doc.state} model={model} recommendationModel={recommendationModel} action={action} busy={busy || !canEdit} editing={editing} heroId={heroId} playerId={playerId} heroes={heroes}
+        onHeroChange={setHeroId} onPlayerChange={setPlayerId} onConfirm={() => applyHero(Number(heroId))} onPlan={() => setTab('scout')} onEdit={index => { const slot = doc.state.board[index]; setEditing(index); setHeroId(String(slot.heroId)); setPlayerId(String(slot.playerId || '')); }}
+        onCancelEdit={() => { setEditing(null); setHeroId(''); setPlayerId(''); }} onTravel={travel} onClear={() => { if (window.confirm('Clear this board? You can undo this change.')) changeBoard([]); }} />}
     </>}
   </div>;
 }

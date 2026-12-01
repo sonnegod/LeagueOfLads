@@ -1,15 +1,19 @@
 import { seedDraftPatches, readDraftMeta } from './draftMeta.js';
-import { buildDraftHistory } from './draftHistory.js';
 import { buildDraftIntelligence } from './draftIntelligence.js';
-import { metaWeight, patchAt } from '../shared/metaPolicy.js';
+import { patchAt } from '../shared/metaPolicy.js';
 import { DEFAULT_FORMAT, MODEL_VERSION, TRAITS, validateDraftState } from '../shared/draftModel.js';
 import { ensureRosterDisplayOrderSchema, readRosterOrder } from './rosterDisplayOrder.js';
-import {ANALYTICS_DEFAULTS} from '../analytics/config.js';
+import { DraftScoutingReader } from '../analytics/draftScouting.js';
+import { rosterEvidence, DRAFT_EVIDENCE_VERSION } from '../shared/draftEvidence.js';
+import { buildTeamDraftProfile } from '../shared/draftTendencies.js';
+import DraftWorkspaceStore from './draftWorkspaceStore.js';
+import { DRAFT_GOD_OWNER_ID } from '../middleware/checkDraftGod.js';
+import { emptyDraftPlan } from '../shared/draftPlan.js';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 export default class DraftGodStore {
-  constructor(db, publicDb, { now = () => Date.now() } = {}) {
-    this.db = db; this.publicDb = publicDb; this.now = now; this.cache = new Map();
+  constructor(db, { now = () => Date.now(), scouting = new DraftScoutingReader({ now }) } = {}) {
+    this.db = db; this.now = now; this.scouting = scouting;
     ensureRosterDisplayOrderSchema(db);
     seedDraftPatches(db);
     db.exec(`CREATE TABLE IF NOT EXISTS DraftGodDrafts (
@@ -23,6 +27,10 @@ export default class DraftGodStore {
       CREATE INDEX IF NOT EXISTS idx_MatchLeague_LeagueId_MatchId ON MatchLeague(LeagueId, MatchId);
       CREATE INDEX IF NOT EXISTS idx_MatchPlayer_MatchId_PlayerId ON MatchPlayer(MatchId, PlayerId);
       CREATE INDEX IF NOT EXISTS idx_MatchTeamPlayer_MatchId_PlayerId_TeamId ON MatchTeamPlayer(MatchId, PlayerId, TeamId);`);
+    this.workspaces = new DraftWorkspaceStore(db, now);
+    if (!db.pragma('table_info(DraftGodDrafts)').some(c => c.name === 'WorkspaceId')) {
+      db.exec('ALTER TABLE DraftGodDrafts ADD COLUMN WorkspaceId INTEGER REFERENCES DraftGodWorkspaces(WorkspaceId)');
+    }
   }
 
   getSeason(id) {
@@ -105,15 +113,9 @@ export default class DraftGodStore {
   }
 
   history(season, asOf, mode = 'adaptive') {
-    const revision = this.db.pragma('data_version', { simple: true }) + ':' + this.db.prepare('SELECT total_changes() n').get().n;
     const leagueId = season.ExternalLeagueId || this.db.prepare('SELECT MAX(LeagueId) id FROM LeagueInfo').get().id || 0;
-    const key = [leagueId,asOf,mode,revision].join(':');
-    const cached = this.cache.get(key);
-    if (cached && this.now()-cached.time<60000) return cached.value;
-    const meta=readDraftMeta(this.db,asOf);
-    const value=buildDraftHistory(this.db,leagueId,asOf,meta,mode); value.meta=meta;
-    if(this.cache.size>=3)this.cache.delete(this.cache.keys().next().value);
-    this.cache.set(key,{value,time:this.now()});return value;
+    return this.scouting.read(leagueId, new Date(asOf).toISOString(), mode,
+      { getMeta: cutoff => readDraftMeta(this.db, cutoff) }).history;
   }
 
   context(config) {
@@ -126,46 +128,18 @@ export default class DraftGodStore {
     const ids = [...config.lineups.our, ...config.lineups.opponent].map(p => p.id);
     const known = this.names(ids);
     for (const id of ids) if (!this.db.prepare('SELECT 1 FROM PlayerInfo WHERE PlayerId = ?').get(id)) fail(`Player ${id} is not in PlayerInfo.`);
-    const history = this.history(season, config.asOf, config.metaMode || 'adaptive'), players = {};
+    const leagueId = season.ExternalLeagueId || this.db.prepare('SELECT MAX(LeagueId) id FROM LeagueInfo').get().id || 0;
+    const prepared = this.scouting.read(leagueId, config.asOf, config.metaMode || 'adaptive',
+      { playerIds: ids, getMeta: cutoff => readDraftMeta(this.db, cutoff) });
+    config = { ...config, asOf: prepared.asOf };
+    const history = prepared.history, players = {};
     for (const player of known) {
       const row = history.players[player.id];
-      players[player.id] = { ...player, games: row?.games || 0, wins: row?.wins || 0, effectiveGames: row?.effectiveGames || 0, practiceGames:row?.practiceGames || 0,
-        heroes: Object.values(row?.heroes || {}).sort((a, b) => b.games - a.games), publicHeroes: [], publicGames: 0, publicFresh: false };
+      players[player.id] = { ...player, games: row?.games || 0, wins: row?.wins || 0, effectiveGames: row?.effectiveGames || 0,
+        effectiveWins: row?.effectiveWins || 0, practiceGames:row?.practiceGames || 0,
+        currentGames: row?.currentGames || 0, lastPlayedAt: row?.lastPlayedAt || null,
+        heroes: Object.values(row?.heroes || {}).sort((a, b) => b.games - a.games), ...prepared.public.players[player.id] };
     }
-    let publicStatus = { status: 'unavailable', latestMatchAt: null, lastSuccessAt: null,lookbackDays:ANALYTICS_DEFAULTS.publicLookbackDays };
-    try {
-      const from = new Date(Date.parse(config.asOf) - ANALYTICS_DEFAULTS.publicLookbackDays * 86400000).toISOString();
-      const placeholders = ids.map(() => '?').join(',');
-      const rows = this.publicDb.prepare(`SELECT PlayerId, HeroId, Won, DateCreated FROM PublicMatchPlayer
-        WHERE PlayerId IN (${placeholders}) AND DateCreated >= ? AND DateCreated < ?`).all(...ids, from, config.asOf);
-      const latest = this.publicDb.prepare('SELECT MAX(DateCreated) latest FROM PublicMatchPlayer').get().latest;
-      const syncExists = this.publicDb.prepare("SELECT 1 FROM sqlite_master WHERE name='PublicPlayerSync'").get();
-      const syncs = syncExists ? this.publicDb.prepare(`SELECT * FROM PublicPlayerSync WHERE PlayerId IN (${placeholders})`).all(...ids) : [];
-      const baselineRows = this.publicDb.prepare(`SELECT HeroId, COUNT(*) games, SUM(Won) wins FROM PublicMatchPlayer
-        WHERE DateCreated >= ? AND DateCreated < ? GROUP BY HeroId`).all(from, config.asOf);
-      const baselines = new Map(baselineRows.map(r => [r.HeroId, (r.wins + 6) / (r.games + 12)]));
-      for (const id of ids) {
-        const player = players[id], aggregate = new Map();
-        for (const row of rows.filter(r => r.PlayerId === id)) {
-          const h = aggregate.get(row.HeroId) || { id: row.HeroId, games: 0, wins: 0, weightedGames: 0, weightedWins: 0, baseline: baselines.get(row.HeroId) || .5 };
-          const transfer=metaWeight(history.meta,{date:row.DateCreated,heroes:[row.HeroId],mode:config.metaMode || 'adaptive'});
-          const decay = 2 ** (-(Date.parse(config.asOf) - Date.parse(row.DateCreated)) / (14 * 86400000)) * transfer.outcome;
-          h.games++; h.wins += row.Won; h.weightedGames += decay; h.weightedWins += decay * row.Won; aggregate.set(row.HeroId, h);
-        }
-        const success = syncs.find(s => s.PlayerId === id)?.LastSuccessAt;
-        // Historical observations are usable at their cutoff; live data requires recent collection or recent matches.
-        const historical = this.now() - Date.parse(config.asOf) > 2 * 86400000;
-        const last = rows.filter(r => r.PlayerId === id).map(r => r.DateCreated).sort().at(-1);
-        player.publicFresh = historical || Boolean(success && this.now() - Date.parse(success) < 48 * 3600000)
-          || Boolean(last && this.now() - Date.parse(last) < 48 * 3600000);
-        player.lastPublicSuccessAt = success || null;
-        player.publicHeroes = [...aggregate.values()].sort((a, b) => b.games - a.games);
-        player.publicGames = player.publicHeroes.reduce((sum, h) => sum + h.games, 0);
-      }
-      const lastSuccessAt = syncs.map(s => s.LastSuccessAt).filter(Boolean).sort().at(-1) || null;
-      publicStatus = { status: ids.every(id => players[id].publicFresh) ? 'fresh' : 'partial / stale', latestMatchAt: latest, lastSuccessAt,
-        lookbackDays:ANALYTICS_DEFAULTS.publicLookbackDays };
-    } catch { /* League-only analysis remains available with explicit public-data status. */ }
     const heroProfiles = Object.fromEntries(this.db.prepare('SELECT * FROM DraftGodHeroProfiles WHERE UpdatedAt <= ?').all(config.asOf)
       .filter(r => patchAt(history.meta.patches,r.UpdatedAt)?.key===history.meta.current?.key)
       .map(r => [r.HeroId, { roles: JSON.parse(r.RolesJson), tags: JSON.parse(r.TagsJson), updatedAt: r.UpdatedAt }]));
@@ -173,34 +147,61 @@ export default class DraftGodStore {
       heroProfiles[r.HeroId]={roles:JSON.parse(r.RolesJson),tags:JSON.parse(r.TagsJson),updatedAt:r.UpdatedAt,patch:r.PatchKey};
     }
     const intelligence=buildDraftIntelligence(history,config,{our:our.teamId,opponent:opponent.teamId},history.meta);
-    return { meta: { ...history.meta, stale:!history.meta.checkedAt || this.now()-Date.parse(history.meta.checkedAt)>7*86400000,
+    const context = { meta: { ...history.meta, stale:!history.meta.checkedAt || this.now()-Date.parse(history.meta.checkedAt)>7*86400000,
       patches:history.meta.patches.map(({heroes,...p})=>({...p,changedHeroes:Object.keys(heroes).length})), mode:config.metaMode || 'adaptive', counts:history.patchCounts }, intelligence,
-      modelVersion: MODEL_VERSION, generatedAt: new Date(this.now()).toISOString(), asOf: config.asOf,
-      season: { id: season.SeasonId, name: season.LeagueName },
+      modelVersion: MODEL_VERSION, generatedAt: new Date(this.now()).toISOString(), asOf: config.asOf, analytics: prepared.snapshot,
+      season: { id: season.SeasonId, name: season.LeagueName, leagueId },
       heroes: this.db.prepare('SELECT HeroId id, HeroName name FROM HeroInfo ORDER BY HeroName').all(),
-      players, heroProfiles, matchups: Object.fromEntries(Object.entries(history.matchups).filter(([,r])=>r.effectiveGames>=5)),
-      teams: { [our.key]: { ...(history.teams[our.teamId] || { games: 0, heroes: {}, pairs: {}, bans: {} }), name: our.name },
-        [opponent.key]: { ...(history.teams[opponent.teamId] || { games: 0, heroes: {}, pairs: {}, bans: {} }), name: opponent.name } },
+      players, heroProfiles, heroRates: history.heroRates, evaluation: prepared.evaluation || null, globalMeta: prepared.globalMeta,
+      teamDraftProfiles: Object.fromEntries(['our', 'opponent'].map(side => [side,
+        buildTeamDraftProfile(history, config.lineups[side].map(p => p.id), history.meta, config.metaMode || 'adaptive')])),
+      matchups: Object.fromEntries(Object.entries(history.matchups).filter(([,r])=>r.effectiveGames>=5)),
+      teams: { [our.key]: { ...(history.teams[our.teamId] || { games: 0, heroes: {}, pairs: {}, bans: {} }), name: our.name, teamId: our.teamId },
+        [opponent.key]: { ...(history.teams[opponent.teamId] || { games: 0, heroes: {}, pairs: {}, bans: {} }), name: opponent.name, teamId: opponent.teamId } },
       coverage: { matches: history.matches, leagues: history.leagues, excludedUndated: history.excludedUndated,
-        public: publicStatus, rosterConfirmed: true } };
+        public: prepared.public.coverage, rosterConfirmed: true } };
+    context.evidence = { version: DRAFT_EVIDENCE_VERSION,
+      teams: { our: rosterEvidence(context, config, 'our'), opponent: rosterEvidence(context, config, 'opponent') } };
+    return context;
   }
 
-  listDrafts() {
-    return this.db.prepare('SELECT DraftId id, Name name, Revision revision, UpdatedAt updatedAt FROM DraftGodDrafts ORDER BY UpdatedAt DESC LIMIT 50').all();
+  listDrafts(actor = DRAFT_GOD_OWNER_ID, workspaceId = undefined) {
+    if (workspaceId !== undefined) this.workspaces.access(workspaceId, actor);
+    return this.db.prepare(`SELECT d.DraftId id,d.Name name,d.Revision revision,d.UpdatedAt updatedAt,d.WorkspaceId workspaceId
+      FROM DraftGodDrafts d WHERE (?=? OR EXISTS(SELECT 1 FROM DraftGodWorkspaceMembers m WHERE m.WorkspaceId=d.WorkspaceId AND m.PlayerId=?))
+      AND (?=0 OR COALESCE(d.WorkspaceId,0)=?) ORDER BY d.UpdatedAt DESC LIMIT 50`)
+      .all(actor, DRAFT_GOD_OWNER_ID, actor, workspaceId === undefined ? 0 : 1, workspaceId || 0)
+      .map(row => ({ ...row, canEdit: this.workspaces.access(row.workspaceId, actor).canEdit }));
   }
-  getDraft(id) {
+  getDraft(id, actor = DRAFT_GOD_OWNER_ID) {
     const row = this.db.prepare('SELECT * FROM DraftGodDrafts WHERE DraftId = ?').get(id);
     if (!row) fail('Draft not found', 404);
-    return { id: row.DraftId, name: row.Name, revision: row.Revision, state: JSON.parse(row.StateJson), updatedAt: row.UpdatedAt };
+    const access = this.workspaces.access(row.WorkspaceId, actor);
+    return { id: row.DraftId, workspaceId: row.WorkspaceId, canEdit: access.canEdit,
+      name: row.Name, revision: row.Revision, state: JSON.parse(row.StateJson), updatedAt: row.UpdatedAt };
   }
-  saveDraft(id, input) {
+  saveDraft(id, input, actor = DRAFT_GOD_OWNER_ID) {
+    const existing = id ? this.getDraft(id, actor) : null;
+    const workspaceId = existing ? existing.workspaceId : input?.workspaceId || null;
+    if (existing && input?.workspaceId !== undefined && input.workspaceId !== workspaceId) fail('A plan cannot change workspace.', 400);
+    this.workspaces.match(workspaceId, actor, input?.state?.config || {}, true);
     const name = String(input?.name || '').trim();
     if (!name || name.length > 100) fail('Give this draft a name of up to 100 characters.');
     try { validateDraftState(input?.state); } catch (e) { fail(e.message); }
+    if (!id && workspaceId && input.inheritPools === true) {
+      const previous = this.db.prepare('SELECT StateJson FROM DraftGodDrafts WHERE WorkspaceId=? ORDER BY UpdatedAt DESC,DraftId DESC LIMIT 1').get(workspaceId);
+      const pools = previous ? JSON.parse(previous.StateJson).plan?.pools || {} : {};
+      const own = new Set(input.state.config.lineups.our.map(p => String(p.id)));
+      const plan = input.state.plan || emptyDraftPlan();
+      input = { ...input, state: { ...input.state, plan: { ...plan, pools: { ...Object.fromEntries(Object.entries(pools).filter(([id]) => own.has(id))), ...plan.pools } } } };
+      try { validateDraftState(input.state); } catch (e) { fail(e.message); }
+    }
     const state = JSON.stringify(input.state);
     if (Buffer.byteLength(state) > 65536) fail('Saved draft is too large.');
     const heroes = new Set(this.db.prepare('SELECT HeroId FROM HeroInfo').all().map(h => h.HeroId));
     if ([input.state.board, ...(input.state.undo || []), ...(input.state.redo || [])].some(board => board.some(p => !heroes.has(p.heroId)))) fail('Unknown hero in draft.');
+    if (input.state.plan && [...input.state.plan.targets.map(r => r.heroId), ...Object.values(input.state.plan.pools).flatMap(p => [...p.include, ...p.exclude])]
+      .some(hero => !heroes.has(hero))) fail('Unknown hero in plan.');
     // Resolve team and player references without rebuilding the analytical context.
     const teams = this.teams(this.getSeason(input.state.config.seasonId));
     if (![input.state.config.ourTeam, input.state.config.opponentTeam].every(key => teams.some(t => t.key === key))) fail('Unknown season team.');
@@ -209,15 +210,16 @@ export default class DraftGodStore {
     }
     const now = new Date(this.now()).toISOString();
     if (!id) {
-      const result = this.db.prepare('INSERT INTO DraftGodDrafts (Name,StateJson,CreatedAt,UpdatedAt) VALUES (?,?,?,?)').run(name, state, now, now);
-      return this.getDraft(Number(result.lastInsertRowid));
+      const result = this.db.prepare('INSERT INTO DraftGodDrafts (Name,StateJson,CreatedAt,UpdatedAt,WorkspaceId) VALUES (?,?,?,?,?)').run(name, state, now, now, workspaceId);
+      return this.getDraft(Number(result.lastInsertRowid), actor);
     }
     if (!Number.isSafeInteger(input.revision)) fail('Reload the saved draft before editing.', 409);
     if (!this.db.prepare('UPDATE DraftGodDrafts SET Name=?,StateJson=?,Revision=Revision+1,UpdatedAt=? WHERE DraftId=? AND Revision=?')
       .run(name, state, now, id, input.revision).changes) fail('This draft changed in another tab. Reopen it or save a new scenario.', 409);
-    return this.getDraft(id);
+    return this.getDraft(id, actor);
   }
-  deleteDraft(id) {
+  deleteDraft(id, actor = DRAFT_GOD_OWNER_ID) {
+    const row = this.getDraft(id, actor); this.workspaces.access(row.workspaceId, actor, true);
     if (!this.db.prepare('DELETE FROM DraftGodDrafts WHERE DraftId=?').run(id).changes) fail('Draft not found', 404);
   }
   saveHeroProfile(id, input) {
@@ -231,20 +233,20 @@ export default class DraftGodStore {
       if(!this.db.prepare('SELECT 1 FROM DraftGodPatches WHERE PatchKey=?').get(input.patch)) fail('Unknown patch.');
       this.db.prepare('INSERT INTO DraftGodHeroProfileVersions VALUES (?,?,?,?,?) ON CONFLICT(HeroId,PatchKey) DO UPDATE SET RolesJson=excluded.RolesJson,TagsJson=excluded.TagsJson,UpdatedAt=excluded.UpdatedAt')
         .run(id,input.patch,JSON.stringify(roles),JSON.stringify(tags),new Date(this.now()).toISOString());
-      this.cache.clear();return {roles,tags,patch:input.patch};
+      return {roles,tags,patch:input.patch};
     }
     this.db.prepare(`INSERT INTO DraftGodHeroProfiles VALUES (?,?,?,?) ON CONFLICT(HeroId) DO UPDATE
       SET RolesJson=excluded.RolesJson,TagsJson=excluded.TagsJson,UpdatedAt=excluded.UpdatedAt`)
       .run(id, JSON.stringify(roles), JSON.stringify(tags), new Date(this.now()).toISOString());
-    this.cache.clear(); return { roles, tags };
+    return { roles, tags };
   }
   saveMetaOverride(patch,input) {
     if(!this.db.prepare('SELECT 1 FROM DraftGodPatches WHERE PatchKey=?').get(patch)) fail('Unknown patch.');
     const heroId=input?.heroId ?? 0, transfer=input?.transfer, note=String(input?.note || '').trim();
     if(!Number.isSafeInteger(heroId)||heroId<0 || (heroId && !this.db.prepare('SELECT 1 FROM HeroInfo WHERE HeroId=?').get(heroId))) fail('Choose a valid hero or all heroes.');
-    if(transfer===null){this.db.prepare('DELETE FROM DraftGodMetaOverrides WHERE PatchKey=? AND HeroId=?').run(patch,heroId);this.cache.clear();return {success:true};}
+    if(transfer===null){this.db.prepare('DELETE FROM DraftGodMetaOverrides WHERE PatchKey=? AND HeroId=?').run(patch,heroId);return {success:true};}
     if(typeof transfer!=='number'||!Number.isFinite(transfer)||transfer<0||transfer>1||!note||note.length>300) fail('Use a transfer from 0 to 1 and a reason of up to 300 characters.');
     this.db.prepare('INSERT INTO DraftGodMetaOverrides VALUES (?,?,?,?,?) ON CONFLICT(PatchKey,HeroId) DO UPDATE SET Transfer=excluded.Transfer,Note=excluded.Note,UpdatedAt=excluded.UpdatedAt')
-      .run(patch,heroId,transfer,note,new Date(this.now()).toISOString());this.cache.clear();return {success:true};
+      .run(patch,heroId,transfer,note,new Date(this.now()).toISOString());return {success:true};
   }
 }

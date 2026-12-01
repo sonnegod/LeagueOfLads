@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-export const ANALYTICS_VERSION = 8;
+export const ANALYTICS_VERSION = 11;
 export const ANALYTICS_DEFAULTS = Object.freeze({
   publicLookbackDays: 180,
   recentGames: 10,

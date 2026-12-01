@@ -11,6 +11,7 @@ import { HISTORICAL_PRICING_VERSION, historicalSourceFingerprint } from './histo
 import { marketHasClosed } from './marketTiming.js';
 import {mergePlayerMetricHistory,PLAYER_FORM_VERSION} from './playerForm.js';
 import {readRosterOrder} from '../config/rosterDisplayOrder.js';
+import {pruneBettingHistory} from './historyRetention.js';
 import { MODEL_VERSION,LEADER_FIELD_VERSION,METRICS,metricLabel,seededRandom,validateBaseline,validateLineupModel,validateStatDistributions,seriesForecast,statForecast,leaderForecast,eligibleLeaderRoster,simulateSeason,seasonWinsForecast } from './models.js';
 
 const allVoid = (book,market,reason) => book.void(market.MarketId,reason);
@@ -531,11 +532,15 @@ export function runBetting({book,league,analytics,schedules,seasonId=null,now=ne
       const inputHash=digest(consumed);const snapshot=book.db.prepare(`INSERT OR IGNORE INTO BettingInputSnapshots (SeasonId,AnalyticsRunId,AsOfUtc,Digest,InputJson,CreatedAtUtc)
         VALUES (?,?,?,?,?,?)`).run(season.SeasonId,inputs.analyticsRunId,inputs.asOf,inputHash,JSON.stringify(consumed),now.toISOString());
       void snapshot;
-      const snapshotId=book.db.prepare('SELECT SnapshotId FROM BettingInputSnapshots WHERE Digest=?').get(inputHash).SnapshotId;
+      const savedSnapshot=book.db.prepare("SELECT SnapshotId,json_type(InputJson,'$.historyRetention') AS Compacted FROM BettingInputSnapshots WHERE Digest=?").get(inputHash);
+      const snapshotId=savedSnapshot.SnapshotId;
       const upcoming=events.filter(e=>Date.parse(e.ScheduledStartUtc)>now.getTime()&&Date.parse(e.ScheduledStartUtc)<=now.getTime()+lookaheadDays*86400000);
       const modelVersion=inputs.historicalPricing?.version||`${MODEL_VERSION}-${inputs.modelMode}${inputs.historicalStatPricing?'-historical-stats-v1':''}`;
       const forecastKey=digest({inputHash,events,setup,model:modelVersion,playerForm:PLAYER_FORM_VERSION,leaderField:LEADER_FIELD_VERSION,simulations,policy:book.policy,lookaheadDays,upcoming:upcoming.map(e=>e.EventId)});
       if(book.db.prepare('SELECT 1 FROM BettingForecasts WHERE ForecastKey=?').get(forecastKey))continue;
+      // A changed model/policy can reuse identical consumed inputs. Restore a
+      // compacted snapshot before attaching a new forecast and caching it again.
+      if(savedSnapshot.Compacted)book.db.prepare('UPDATE BettingInputSnapshots SET InputJson=? WHERE SnapshotId=?').run(JSON.stringify(consumed),snapshotId);
       const semantic=JSON.parse(JSON.stringify({teams:inputs.teams,roster:inputs.roster,stats:inputs.teamStats,metrics:inputs.metricHistory,
         games:inputs.games,mode:inputs.modelMode},(key,value)=>['RunId','SourceObservedAtUtc'].includes(key)?undefined:value));
       const seed=parseInt(digest(semantic).slice(0,8),16);const random=seededRandom(seed);
@@ -653,6 +658,8 @@ export function runBetting({book,league,analytics,schedules,seasonId=null,now=ne
         book.db.prepare('UPDATE BettingForecasts SET ForecastJson=?,ForecastKey=? WHERE ForecastId=?').run(JSON.stringify({events:forecasts,markets:stored,playerForm:[...playerForms.values()]}),forecastKey,forecastId);
       })();
     }
+    try { pruneBettingHistory(book, owner, now); }
+    catch (error) { issues.push('pricing_history_cleanup_failed'); console.warn(`Pricing history cleanup failed: ${error.message}`); }
     book.db.prepare("UPDATE BettingJobs SET Status='complete',CompletedAtUtc=?,MarketsOpened=?,MarketsSettled=?,IssueCode=? WHERE JobId=?")
       .run(now.toISOString(),opened,settled,[...new Set(issues)].join(',')||null,job);
     return {marketsOpened:opened,marketsSettled:settled,issues:[...new Set(issues)]};

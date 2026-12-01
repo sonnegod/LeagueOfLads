@@ -12,7 +12,7 @@ import dbBet from '../databaseBet.js';
 import dbPublic from '../databasePublic.js';
 import DraftGodStore from '../config/draftGodStore.js';
 import { createDraftGodRouter } from './draftGodRoutes.js';
-import { isDraftGodOwner } from '../middleware/checkDraftGod.js';
+import { canUseDraftGod } from '../middleware/checkDraftGod.js';
 import { publicSeasonRoutes, adminSeasonRoutes } from './seasonRoutes.js';
 import { createAnalyticsRoutes } from './analyticsRoutes.js';
 import { createBettingRoutes } from './bettingRoutes.js';
@@ -119,7 +119,7 @@ router.get('/auth/steam/return',
   (req, res, next) => {
     db.login(req.user.displayName, req.user.id, new Date().toISOString());
     const accountId = resolveAccountIdFromSteamId(req.user.id);
-    const canDraftGod = isDraftGodOwner(req.user.id);
+    const canDraftGod = canUseDraftGod(db.db, req.user.id);
     const destination = req.session?.signupReturnTo || '/dashboard';
     if (req.session) delete req.session.signupReturnTo;
 
@@ -150,7 +150,7 @@ router.get('/auth/steam/return',
 router.get('/auth/user', (req, res) => {
   if (req.isAuthenticated() && req.user) {
     const accountId = resolveAccountIdFromSteamId(req.user.id);
-    const canDraftGod = isDraftGodOwner(req.user.id);
+    const canDraftGod = canUseDraftGod(db.db, req.user.id);
 
     const admin = getAdminForSteamId(req.user.id);
 
@@ -644,7 +644,7 @@ router.get('/app/standings', async (req, res) => {
   }
 });
 
-router.use('/draftgod', createDraftGodRouter(new DraftGodStore(db.db, dbPublic.db)));
+router.use('/draftgod', createDraftGodRouter(new DraftGodStore(db.db)));
 
 router.post('/admin/updateMatchTeams', (req, res) => {
   

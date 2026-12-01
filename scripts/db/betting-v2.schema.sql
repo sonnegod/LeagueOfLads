@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS BettingForecasts (
   Seed INTEGER NOT NULL, ValidationJson TEXT NOT NULL, ForecastJson TEXT NOT NULL, CreatedAtUtc TEXT NOT NULL,
   ForecastKey TEXT
 );
+CREATE INDEX IF NOT EXISTS idx_BettingForecasts_Snapshot ON BettingForecasts(SnapshotId);
 CREATE TABLE IF NOT EXISTS BettingMarkets (
   MarketId INTEGER PRIMARY KEY AUTOINCREMENT, DefinitionKey TEXT NOT NULL UNIQUE, SeasonId INTEGER NOT NULL,
   EventId INTEGER, EventRevision INTEGER, Stage TEXT NOT NULL, MarketType TEXT NOT NULL,
@@ -31,6 +32,7 @@ CREATE TABLE IF NOT EXISTS BettingMarkets (
 CREATE INDEX IF NOT EXISTS idx_BettingMarkets_SeasonStatus ON BettingMarkets(SeasonId,Status,MarketId);
 CREATE INDEX IF NOT EXISTS idx_BettingMarkets_Event ON BettingMarkets(EventId);
 CREATE INDEX IF NOT EXISTS idx_BettingMarkets_Player ON BettingMarkets(SeasonId,MarketType,PlayerId,StatKey,Scope,MarketId);
+CREATE INDEX IF NOT EXISTS idx_BettingMarkets_Forecast ON BettingMarkets(ForecastId);
 CREATE TABLE IF NOT EXISTS BettingSelections (
   SelectionId INTEGER PRIMARY KEY AUTOINCREMENT, MarketId INTEGER NOT NULL REFERENCES BettingMarkets(MarketId),
   OutcomeKey TEXT NOT NULL, Label TEXT NOT NULL, Probability REAL NOT NULL,

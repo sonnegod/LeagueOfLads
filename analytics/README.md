@@ -34,6 +34,252 @@ or an overlapping build. A lease protects job startup, and SQLite's single write
 and one publication transaction protect the build itself. An abandoned lease
 expires after 30 minutes. A subsequent run marks abandoned run records interrupted.
 
+## Draft scouting
+
+Analytics builds now also publish private scouting evidence for Draft God. The
+drafter reads that publication rather than aggregating the league/public source
+databases when a draft opens. Live league history and public hero profiles are
+prepared for adaptive, current-patch, and recent evidence policies. Board-specific
+recommendations and confirmed-lineup comparisons still happen in the drafter.
+
+This evidence has a separate scope from betting eligibility: it retains older
+league records for historical replay, applies the existing five-year league and
+180-day public windows at the selected cutoff, and does not import signup MMR or
+screenshots into scouting tables. Historical cutoffs, stand-ins, and explicit
+owner patch-policy edits are evaluated against the published evidence. Editing
+private hero roles/traits remains available without a data rebuild.
+
+Run `npm run analytics:build` once after deploying this migration. Existing nightly
+analytics refreshes then update scouting too; no additional worker or cron job is
+needed. An initialized database without a scouting publication returns a refresh
+requirement when opening a draft; it never launches a build from the request.
+The draft shows the scouting update time and warns when it exceeds 48 hours.
+Requests newer than the publication use its cutoff rather than suggesting newer
+games have already been included.
+
+A failed full build preserves the previous publication. A failed scouting step
+records `draft_scouting_build_failed` without blocking other analytics or betting,
+and keeps the last valid scouting generation. Normal retention remains two
+generations, with the last valid scouting generation retained during failures.
+`npm run analytics:status` includes its run, cutoff, freshness, and whether it is
+using an earlier generation. Scouting refreshes make no external API requests;
+they consume the existing league/public ingestion results.
+
+### Draft evidence and recommendations
+
+The drafter separates draft assessment, recommendation priority, and evidence
+strength. Evidence is a heuristic index from 0 to 100, not a win probability or
+a measurement of predictive accuracy. Low/Medium/High thresholds are 1/40/70;
+zero means Unknown. The rubric remains subject to future replay validation.
+
+Hero evidence uses retained league observations plus 35% of fresh retained
+public observations: `100 * (1 - exp(-(league + .35 * public) / 12))`.
+Public-only evidence is capped at 39; fewer than ten retained league games
+cannot exceed 69. Overdue scouting snapshots are capped at 39. Existing patch
+transfer and recency weights determine the retained counts. Recorded practice
+remains useful for familiarity when public collection becomes stale, while stale
+public results are excluded from performance evidence.
+
+Roster evidence combines mean player evidence (65%) and the weakest player
+(35%), then weights player support at 80% and exact-five experience at 20%.
+Untested rosters cannot reach High. Actual draft evidence combines player/hero
+support (65%), observed matchup coverage (20%), and curated trait coverage (15%).
+High requires six picks, supported assignments, curated position coverage, classified traits, and at least
+50% matchup coverage. Unknown historical positions are never inferred from
+today's roster order.
+
+Nightly compressed scouting summaries include league/public hero evidence and
+last-observed dates. Context requests combine those prepared signals for the
+chosen five players. Refresh with `npm run analytics:build` to populate the new
+metadata. No new tables, cron jobs, or per-draft source collection are required.
+
+Recommendations reserve distinct players and require observed league or public
+practice for the proposed player/hero assignment. Manual selection remains open
+to unobserved heroes. Curated composition needs prioritize reliable lockdown,
+initiation, waveclear, and tower pressure over miscellaneous trait counts. Missing
+profiles suppress unsupported composition claims; suggestions expose their
+supporting observations and cautions in the live draft.
+
+### Scoring and chronological evaluation
+
+The v5 assessment separates player lineup results from draft-specific signals.
+Lineup results contribute `25 * (our smoothed average - opponent average)`;
+hero specialization/practice contributes 50 times its side difference, broader
+league hero results 10, observed hero matchups 20, hero pairs 12, and curated
+composition coverage 6. The live assessment shows the baseline and draft
+adjustment separately. These coefficients remain explicit policy choices,
+not learned or calibrated probabilities.
+
+Small player/hero records use a pooled prior. Broader hero outcomes exclude that
+player's own hero games; broader player outcomes exclude the selected hero.
+Each baseline is smoothed toward 50% with 20 retained observations. Their
+additive prior is bounded to 20–80%, then blended with personal hero outcomes
+using ten prior observations. Personal specialization is the difference from
+that prior, so general player success is not automatically credited to every
+hero. Borrowed evidence never increases personal sample counts or confidence.
+Current public performance and recorded familiarity remain separate inputs.
+Complete observed match-player heroes also support league hero/matchup/pair
+aggregates for All Pick games without fabricating pick/ban chronology.
+
+Analytics schema 10 adds `DraftScoutingEvaluations`. The existing scheduled build
+evaluates at most the latest 1,000 eligible completed lineups, after at least 30
+prior league matches, using the shared live assessment. Each game requires ten
+distinct known players and heroes. All results from its UTC match day are
+excluded, as are future games and later league IDs. This conservative cutoff
+handles older date-only records without guessing series order. The latest
+quarter of match days is reported separately; this is a monitoring window,
+not an untouched test set used to select weights.
+
+The report compares combined scoring, lineup baseline, draft signals alone,
+and individual components. Accuracy counts correct directions among non-tied
+scores before display rounding; decisions/ties and an all-game half-credit measure expose abstentions.
+Patch/league/evidence splits are saved. Same-series games are correlated, so
+these rates alone do not establish significance or causal draft benefit.
+Public results, historical positions, present-day curated hero profiles and
+private patch overrides are excluded from replay. Final player/hero assignments
+are known: the report does not evaluate hypothetical recommendations or bans.
+Default patch transfer uses the stored calendar; it does not reconstruct which
+patch annotations were available to the site on that historical day.
+
+Reports are built once, reused when inputs are unchanged, and incrementally
+reuse earlier predictions after new games arrive. Corrected matches invalidate
+their own result and affected later predictions. Both reports and detailed
+replay rows follow the existing two-generation retention; browser contexts
+receive summary metrics only. The Matchup overview displays the published
+validation snapshot separately from the selected draft's evidence cutoff.
+This scoring replay requires no API collection or new cron job. Run `npm run analytics:build` once
+after deployment to apply the additive migration and populate the report.
+
+### Team pick tendencies and global public priors
+
+Live draft has a separate **Likely picks** view (`team-picks-v1`). This predicts
+the next recorded hero choice, not the winner or the recommended best choice.
+It uses selected players' league pools across team IDs, recent public practice,
+and pick ordinal (1–5) from games with at least three selected roster members.
+Only those members' heroes contribute to roster habits. Games without reliable
+draft order contribute familiarity but never invented pick-phase observations.
+Known assignments, curated positions, removed heroes and distinct-player
+feasibility constrain the ranked pool. Unobserved player/hero combinations are
+not turned into supported options just because a hero is globally popular.
+
+`npm run draft:refresh-meta` collects one `/heroStats` response through the
+shared OpenDota budget. `generatePublicMatchData.sh` invokes it before public
+player/match collection and the existing Analytics refresh. There is at most one
+attempt per UTC day, no per-player global call and no request from draft pages.
+Failed collection keeps the last successful snapshot and allows the remaining
+public/analytics jobs to continue. The source database keeps 180 days in
+`PublicHeroMetaSnapshots`; it does not create extra database backups.
+
+Only `pub_pick` and `pub_win` are used, excluding professional and Turbo counts.
+Pick share divides a hero's picks by all hero picks: it is a share of player
+selections, not appearances per ten-player match. OpenDota does not supply an
+exact patch, mode or skill-bracket mix for this aggregate; the UI labels that
+scope. Snapshots older than 72 hours, collected after the selected cutoff, or
+predating a known new patch boundary are not usable. Broader league hero
+popularity is the fallback. No private signup MMR is used to choose a bracket.
+
+Global popularity supplies smoothing priors (8 observations for personal league
+frequency, 12 for public frequency and roster habits, 8 for ordinal habits).
+The choice model blends these distributions with bounded support-dependent
+weights: league up to .55, fresh public up to .35 (stale practice .12), roster
+up to .35, plus .1 prior weight. Public practice uses a 14-day recent count when
+available. Win-rate adjustments are small: global hero win-rate deviation is
+bounded to ±.10; fresh personal excess over the hero baseline, after accounting
+for the player's other heroes, is bounded to ±.15. Both enter the multiplicative
+weight as `exp(.5 * deviation)`. Stale public outcomes never contribute to that
+performance adjustment. These coefficients are policy choices, not fitted
+weights or calibrated pick probabilities. Global sample volume never increases
+player evidence strength.
+
+Analytics schema 11 projects dated globals and public first-observed timestamps.
+The replay now also measures actual next-pick top-3/top-5 hit rates against a
+most-played-roster baseline with the same observed candidate pool. Complete,
+consistent draft order is required; the current pick and later actions are not
+revealed to the predictor. Historical numbered positions remain unknown. All
+eligible pick actions, including misses from unsupported pools, count in the
+denominator. The latest quarter of match days is shown separately.
+
+The global/public ablation compares the same public evidence with and without
+global priors. It runs only when a global snapshot and each used public match's
+first-observed timestamp predate the game's conservative UTC-day cutoff. Today's
+global rates are never substituted for missing historical snapshots. Until
+eligible games arrive, the report explicitly says that this paired comparison
+is pending. This distinction matters: improvement in the league-only choice
+model does not demonstrate a benefit from global rates. The existing winner
+assessment is unchanged by this experimental choice model.
+
+First deployment: `npm run draft:refresh-meta`, then `npm run analytics:build`.
+Start a new draft (or choose a cutoff after collection) to use the new global
+snapshot. Analytics projects published data only; it never fetches global stats
+itself. Generation tables follow the existing bounded retention.
+
+### Scouting workspace MVP
+
+The default product workflow is Matchup → Scout & plan → Practice draft or Live
+game draft. Matchup
+selection populates both rosters and positions for confirmation. The brief shows
+recorded league comfort, separate public practice over the latest 14 days,
+collection freshness, and repeated picks by the selected roster. Historical
+positions are not inferred. Plans organize picks and bans into Early, Middle,
+and Late sections, plus goals and notes, with a
+clipboard brief for manual sharing. Scouting icons and hero search open a section
+picker; heroes can be dragged between sections or reordered within them. Clicking
+a planned pick/ban icon removes it. Older picks and bans default to Early;
+legacy backup targets appear under Early picks.
+Draft shortlists follow the plan; model scores, predictions and validation are
+secondary under Experimental analysis / Analysis.
+
+Private preparation is stored in `DraftGodDrafts.StateJson`, separate from
+analytics evidence. `DraftGodWorkspaces` and `DraftGodWorkspaceMembers` are
+created additively on application startup; existing documents gain a nullable
+workspace reference and remain in the site owner's private archive. They are
+never automatically exposed to a team. A new team plan creates/selects its
+season/team workspace, initially private to the site owner. In Saved plans →
+Team access, the owner may invite known players as viewers or designate one
+editor. A unique index enforces one designated editor; the site owner retains
+management access. Access is invite-only; there is no subscription or automatic
+roster-wide grant. Signed-in members receive navigation access from the current
+membership table, not a cached session flag.
+
+Every document read/write checks workspace membership. Viewers can read and
+copy, but cannot create alternatives, save, delete, or manage access. Workspace,
+our team and season are immutable for an existing plan. Updates retain optimistic
+revision checks. Shared hero-profile and patch curation remains owner-only;
+owner curation comments are omitted from member context responses. Team plan
+notes and pool corrections never enter shared scouting history or performance
+samples. Viewers use Refresh plan to load saved preparation changes;
+simultaneous editing remains outside this MVP.
+
+Practice draft uses the saved manual board, undo/redo, and Save alternative.
+Live game draft is a separate read-only observer: incoming game data never
+updates the plan's board, undo history, player assignments, or saved targets.
+It subscribes to the existing shared live-match SSE connection only while the
+tab is open, with the existing polling fallback. No new Steam/OpenDota requests,
+worker, or database migration are added. A single game matching linked team IDs
+or the selected roster is suggested automatically; ambiguous games require
+selection. The viewer can confirm Radiant/Dire and first/second pick separately
+from practice settings. The last observed draft is retained if the game leaves
+the feed, with a notice instead of an inferred game result.
+
+Live draft insights show remaining plan heroes, opponent pool options, repeated
+pick-phase habits, and observed matchup associations against heroes already
+picked. Actual phase habits require a complete ordered draft with bans and ten
+picks; pick ordinals alone cannot establish phase history. Patterns show their
+raw sample, and matchup associations require at least five retained league
+games and a positive smoothed difference from that hero's general baseline.
+These are historical associations rather than causal counter claims or win
+probabilities. Used heroes leave suggestions and remain dimmed on the plan.
+The current phase is inferred only when observed side/type counts match the
+selected CM order. Live feed delay and availability still apply.
+
+Captain-confirmed and hidden heroes affect only that plan's own-player pools.
+Confirmation can override shared position hints but never creates games, wins,
+or evidence confidence. New plans may inherit those corrections from the most
+recent plan in the same workspace, restricted to players in the new confirmed
+lineup; opponent-specific targets and notes are not inherited. No background
+source collection is added by plan editing or workspace access. Existing public
+and analytics jobs maintain the brief's observations.
+
 ## Signup-era scope
 
 `SeasonStore` adopts old leagues into `LeagueSeasons`; those rows alone are not
