@@ -2682,9 +2682,9 @@ class DBInstance {
         return changePlayerDisplayName(this.db, accountId, newName);
     }
 
-    adminUpdateMatch(matchId, teamRad, teamDire, winnerId, originalTeamRad, originalTeamDire, leagueId = null){
+    adminUpdateMatch(matchId, teamRad, teamDire, winnerId, originalTeamRad, originalTeamDire, leagueId = null, seriesOptions = {}){
         try {
-            return updateMatchRecord(this.db, {matchId,teamRad,teamDire,winnerId,originalTeamRad,originalTeamDire,leagueId},
+            return updateMatchRecord(this.db, {matchId,teamRad,teamDire,winnerId,originalTeamRad,originalTeamDire,leagueId,...seriesOptions},
                 (type,message) => this.recordAdminAudit(type,message));
         } catch (err) {
             return { success: false, message: err.message, status: err.status || 400 };

@@ -7,7 +7,7 @@ import { rebuildLeagueGroupStandings } from '../config/groupStandings.js';
 function fixture(){
   const db=new Database(':memory:');
   db.exec(`CREATE TABLE MatchTeam(MatchId INTEGER PRIMARY KEY,TeamRad INTEGER,TeamDire INTEGER,WinnerId INTEGER);
-    CREATE TABLE MatchLeague(MatchId INTEGER,LeagueId INTEGER);
+    CREATE TABLE MatchLeague(MatchId INTEGER,LeagueId INTEGER,DatePlayed TEXT);
     CREATE TABLE MatchTeamPlayer(MatchId INTEGER,PlayerId INTEGER,TeamId INTEGER);
     CREATE TABLE SeriesInfo(SeriesId INTEGER PRIMARY KEY AUTOINCREMENT,Team1 INTEGER,Team2 INTEGER,DateCreated TEXT,LeagueId INTEGER,Stage TEXT);
     CREATE TABLE SeriesMatch(SeriesId INTEGER,MatchId INTEGER,DateCreated TEXT);
@@ -22,7 +22,7 @@ function fixture(){
       CompletedRevision INTEGER DEFAULT 0,RequestedAtUtc TEXT,AnalyticsRequestedRevision INTEGER DEFAULT 0);
     INSERT INTO BettingRefreshState(Id) VALUES(1);
     INSERT INTO MatchTeam VALUES(1,10,20,10),(2,10,20,20),(3,10,20,10);
-    INSERT INTO MatchLeague VALUES(1,100),(2,100),(3,200);`);
+    INSERT INTO MatchLeague(MatchId,LeagueId) VALUES(1,100),(2,100),(3,200);`);
   for(const matchId of [1,2,3])for(let p=1;p<=10;p++)db.prepare('INSERT INTO MatchTeamPlayer VALUES(?,?,?)').run(matchId,p,p<=5?10:20);
   return db;
 }
@@ -35,7 +35,7 @@ function addGroups(db){
     INSERT INTO LeagueGroups VALUES(100,20,1),(100,30,1),(100,40,1),(200,10,1),(200,20,1),(200,30,1);
     INSERT INTO LeagueStageBoundaries VALUES(100,4);
     INSERT INTO MatchTeam VALUES(4,20,40,20),(5,30,20,30);
-    INSERT INTO MatchLeague VALUES(4,100),(5,100);
+    INSERT INTO MatchLeague(MatchId,LeagueId) VALUES(4,100),(5,100);
     INSERT INTO LeagueStandings VALUES(100,10,7,8);
     INSERT INTO Neustadtl VALUES(100,10,99);`);
   rebuildLeagueGroupStandings(db,100);rebuildLeagueGroupStandings(db,200);
@@ -72,7 +72,7 @@ test('corrections retain manual result overrides and rebuild all linked leagues 
   const db=fixture();try{
     addGroups(db);
     db.exec(`INSERT INTO GroupResultOverrides VALUES(100,1,20,30,0,2,0,0);
-      INSERT INTO MatchLeague VALUES(1,200);`);
+      INSERT INTO MatchLeague(MatchId,LeagueId) VALUES(1,200);`);
     updateMatchRecord(db,values());
     assert.deepEqual(standings(db),[{TeamId:10,Wins:0,Losses:0,Score:0},{TeamId:20,Wins:1,Losses:3,Score:0},
       {TeamId:30,Wins:3,Losses:0,Score:3},{TeamId:40,Wins:0,Losses:1,Score:0}]);
@@ -169,5 +169,76 @@ test('wrong-season, stale-client and invalid-result corrections leave all record
       assert.throws(()=>updateMatchRecord(db,values(change)),error=>error.status===status);
       assert.deepEqual(snapshot(db),before);
     }
+  }finally{db.close();}
+});
+
+function sameDaySeries(db,{standalone=false}={}){
+  db.exec(`UPDATE MatchLeague SET DatePlayed=CASE MatchId WHEN 1 THEN '2026-11-18T00:30:00Z' ELSE '2026-11-17 23:00:00' END;
+    UPDATE MatchTeam SET TeamRad=30 WHERE MatchId=2;
+    UPDATE MatchTeamPlayer SET TeamId=30 WHERE MatchId=2 AND TeamId=10;
+    INSERT INTO SeriesInfo VALUES(1,10,20,'2026-11-18',100,'g'),(5,20,30,'2026-11-19',100,'g');
+    INSERT INTO SeriesMatch VALUES(5,2,'2026-11-19');`);
+  if(!standalone)db.exec("INSERT INTO SeriesMatch VALUES(1,1,'2026-11-18')");
+}
+
+test('team corrections retain the original date-based series matching unless a manual series is provided',()=>{
+  const db=fixture();try{
+    sameDaySeries(db);const audits=[];
+    const result=updateMatchRecord(db,values(),(...args)=>audits.push(args));
+    assert.equal(result.seriesId,1,'Same playing day alone must not override the existing matching rules');
+    assert.equal(updateMatchRecord(db,values({teamRad:30,originalTeamRad:30,seriesId:'5',originalSeriesId:1}),(...args)=>audits.push(args)).seriesId,5);
+    assert.deepEqual(db.prepare('SELECT MatchId,SeriesId FROM SeriesMatch ORDER BY MatchId').all(),[{MatchId:1,SeriesId:5},{MatchId:2,SeriesId:5}]);
+    assert.ok(db.prepare('SELECT 1 FROM SeriesInfo WHERE SeriesId=1').get(),'Retain the old parent for existing references');
+    assert.equal(db.prepare('SELECT AnalyticsRequestedRevision FROM BettingRefreshState').get().AnalyticsRequestedRevision,2);
+    assert.match(audits[1][1],/Series = 5.*previous series 1/);
+  }finally{db.close();}
+});
+
+test('standalone corrected games stay standalone unless an admin supplies a series ID',()=>{
+  const db=fixture();try{
+    sameDaySeries(db,{standalone:true});
+    assert.equal(updateMatchRecord(db,values()).seriesId,null);
+    assert.equal(updateMatchRecord(db,values({teamRad:30,originalTeamRad:30,seriesId:'5',originalSeriesId:null})).seriesId,5);
+    assert.equal(db.prepare('SELECT SeriesId FROM SeriesMatch WHERE MatchId=1').get().SeriesId,5);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM SeriesMatch WHERE SeriesId=5').get().n,2);
+  }finally{db.close();}
+});
+
+test('original automatic pairing still uses series creation dates without a new playing-day restriction',()=>{
+  const db=fixture();try{
+    sameDaySeries(db);
+    db.exec("UPDATE MatchLeague SET DatePlayed='2026-11-18T06:00:00Z' WHERE MatchId=2;UPDATE SeriesInfo SET DateCreated='2026-11-18'");
+    assert.equal(updateMatchRecord(db,values()).seriesId,5);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM SeriesMatch WHERE SeriesId=5').get().n,2);
+  }finally{db.close();}
+});
+
+test('a manual series choice takes priority over the original automatic candidate',()=>{
+  const db=fixture();try{
+    sameDaySeries(db);
+    db.exec(`UPDATE MatchLeague SET LeagueId=100 WHERE MatchId=3;
+      UPDATE MatchTeam SET TeamRad=30 WHERE MatchId=3;
+      INSERT INTO SeriesInfo VALUES(6,30,20,'2026-11-18',100,'g');
+      INSERT INTO SeriesMatch VALUES(6,3,'2026-11-18');`);
+    assert.equal(updateMatchRecord(db,values({seriesId:'5'})).seriesId,5);
+    assert.equal(db.prepare('SELECT SeriesId FROM SeriesMatch WHERE MatchId=3').get().SeriesId,6);
+  }finally{db.close();}
+});
+
+test('manual series corrections validate league, stage, teams and stale links before committing',()=>{
+  const db=fixture();try{
+    sameDaySeries(db);
+    db.exec(`INSERT INTO SeriesInfo VALUES(6,30,20,'2026-11-17',200,'g'),(7,30,20,'2026-11-17',100,'p'),(8,40,20,'2026-11-17',100,'g')`);
+    const before=snapshot(db);
+    for(const [change,pattern] of [
+      [{seriesId:'999'},/Series not found/],[{seriesId:'abc'},/valid series ID/],[{seriesId:0},/valid series ID/],
+      [{seriesId:'6'},/league/],[{seriesId:'7'},/stage/],[{seriesId:'8'},/two selected teams/],
+      [{seriesId:'5',originalSeriesId:5},/series has changed/],
+    ]){
+      assert.throws(()=>updateMatchRecord(db,values(change)),pattern);
+      assert.deepEqual(snapshot(db),before);
+    }
+    assert.throws(()=>updateMatchRecord(db,values({seriesId:'5'}),()=>{throw Error('audit unavailable');}),/audit unavailable/);
+    assert.deepEqual(snapshot(db),before);
   }finally{db.close();}
 });

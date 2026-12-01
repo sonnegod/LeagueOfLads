@@ -15,6 +15,8 @@ import {historicalSourceFingerprint} from '../betting/historicalPricing.js';
 import express from 'express';
 import {createAdminMatchRouter} from '../routes/adminMatchRoutes.js';
 import {deleteMatchRecords} from '../config/matchMaintenance.js';
+import {updateMatchRecord} from '../config/matchRecordAdmin.js';
+import {readGameplaySnapshot} from '../config/warehouseIngestion.js';
 
 const start=new Date('2026-11-09T01:00:00Z');
 function fixture() {
@@ -44,6 +46,36 @@ function queued(f,id=1,options={}) {
   const data=payload(id,options);enqueueLeagueMatch(f.db,id,100,{stage:'g',teamRad:data.radiant_team_id,teamDire:data.dire_team_id,startedAt:new Date(data.start_time*1000).toISOString(),now:start});
   return f.db.prepare('SELECT * FROM TrackedLeagueMatches WHERE MatchId=?').get(id);
 }
+
+test('manual admin series assignment completes its fixture and queues fresh betting inputs',()=>{
+  const f=fixture();try{
+    const event=f.schedules.save(1,{team1Key:11,team2Key:12,stage:'regular',bestOf:2,scheduledStartUtc:start.toISOString()});
+    const first=importLeagueMatch(f.db,payload(),queued(f),start);
+    const bad={...payload(2,{offset:7200}),radiant_team_id:9999};
+    enqueueLeagueMatch(f.db,2,100,{stage:'g',teamRad:9999,teamDire:1002,startedAt:new Date(bad.start_time*1000).toISOString(),now:start});
+    const job=f.db.prepare('SELECT * FROM TrackedLeagueMatches WHERE MatchId=2').get();
+    const second=importLeagueMatch(f.db,bad,job,start);
+    assert.notEqual(second.seriesId,first.seriesId);
+    // The reference series was created on a different day by a delayed import.
+    f.db.prepare("UPDATE SeriesInfo SET DateCreated='2026-11-10' WHERE SeriesId=?").run(first.seriesId);
+    const revision=f.db.prepare('SELECT Revision FROM MatchResultsState WHERE Id=1').get().Revision;
+    const refresh=f.db.prepare('SELECT RequestedRevision FROM BettingRefreshState WHERE Id=1').get().RequestedRevision;
+    const corrected=updateMatchRecord(f.db,{matchId:2,teamRad:1001,teamDire:1002,winnerId:1001,originalTeamRad:9999,originalTeamDire:1002,
+      leagueId:100,originalSeriesId:second.seriesId,seriesId:first.seriesId});
+    assert.equal(corrected.seriesId,first.seriesId);
+    const state=refreshSeriesLifecycle(f.db,first.seriesId);
+    assert.equal(state.Status,'completed');assert.equal(state.games.length,2);
+    assert.deepEqual(f.db.prepare('SELECT SeriesId,EventId,TeamRad,TeamDire,LastError FROM TrackedLeagueMatches WHERE MatchId=2').get(),
+      {SeriesId:first.seriesId,EventId:event.EventId,TeamRad:1001,TeamDire:1002,LastError:null});
+    const inputs={season:{LeagueId:100},teams:[{TeamSubmissionId:11,TeamId:1001},{TeamSubmissionId:12,TeamId:1002}],
+      games:f.db.prepare(`SELECT m.MatchId,s.SeriesId,m.WinnerId WinnerTeamId,m.Duration DurationSeconds,l.DatePlayed StartedAtUtc,
+        'regular' Stage FROM MatchTeam m JOIN SeriesMatch s USING(MatchId) JOIN MatchLeague l USING(MatchId)`).all()};
+    assert.equal(verifiedFixtureGames(f.db,inputs,f.schedules.get(event.EventId)).games.length,2);
+    assert.equal(f.db.prepare('SELECT RequestedRevision FROM BettingRefreshState WHERE Id=1').get().RequestedRevision,refresh+1);
+    assert.equal(f.db.prepare('SELECT AnalyticsRequestedRevision FROM BettingRefreshState WHERE Id=1').get().AnalyticsRequestedRevision,refresh+1);
+    assert.equal(f.db.prepare('SELECT Revision FROM MatchResultsState WHERE Id=1').get().Revision,revision+1);
+  }finally{f.close();}
+});
 test('healthy disappearance grace, return to live, disabled processing and restart-safe claims',()=>{
   const f=fixture();try {
     const m={MatchId:1,RadiantTeamId:1001,DireTeamId:1002,GameDuration:100};
@@ -216,10 +248,84 @@ test('worker retries missing results and incomplete replay data without duplicat
 test('manual team corrections and mismatched identities are preserved',()=>{
   const f=fixture();try {
     const job=queued(f);assert.throws(()=>importLeagueMatch(f.db,{...payload(),leagueid:999},job),/identity/);
+    assert.throws(()=>importLeagueMatch(f.db,{...payload(),match_id:999},job),/identity/);
+    assert.throws(()=>importLeagueMatch(f.db,{...payload(),radiant_team_id:9999},job),/observed live game/);
     importLeagueMatch(f.db,payload(),job,start);
-    f.db.exec('UPDATE MatchTeam SET TeamRad=9999 WHERE MatchId=1');
-    assert.throws(()=>importLeagueMatch(f.db,payload(),job,start),/preserve the admin correction/);
-    assert.equal(f.db.prepare('SELECT TeamRad FROM MatchTeam').get().TeamRad,9999);
+    updateMatchRecord(f.db,{matchId:1,teamRad:9999,teamDire:1002,winnerId:9999,originalTeamRad:1001,originalTeamDire:1002,leagueId:100});
+    assert.equal(importLeagueMatch(f.db,payload(),job,start).imported,true);
+    assert.deepEqual(f.db.prepare('SELECT TeamRad,TeamDire,WinnerId FROM MatchTeam').get(),{TeamRad:9999,TeamDire:1002,WinnerId:9999});
+  }finally{f.close();}
+});
+
+test('worker reimports substitute-team data using saved team overrides, names, winner and manual series links',async()=>{
+  const f=fixture();try{
+    const reference=importLeagueMatch(f.db,payload(),queued(f),start);
+    const source={...payload(2,{offset:3600}),radiant_team_id:9999,radiant_name:'Unused Dota team'};
+    enqueueLeagueMatch(f.db,2,100,{teamRad:9999,teamDire:1002,stage:'g',now:start});
+    const tracked=()=>f.db.prepare('SELECT * FROM TrackedLeagueMatches WHERE MatchId=2').get();
+    importLeagueMatch(f.db,source,tracked(),start);
+    updateMatchRecord(f.db,{matchId:2,teamRad:1001,teamDire:1002,winnerId:1002,originalTeamRad:9999,originalTeamDire:1002,
+      leagueId:100,seriesId:reference.seriesId});
+    f.db.exec("UPDATE TeamInfo SET TeamName='Renamed official team' WHERE TeamId=1001");
+    const membership=f.db.prepare('SELECT PlayerId,TeamId FROM MatchTeamPlayer WHERE MatchId=2 ORDER BY PlayerId').all();
+    const parsed={...payload(2,{offset:3600,complete:true}),radiant_team_id:9999,radiant_name:'Unused Dota team'};
+    parsed.players[0].ability_upgrades_arr=[5001,5002];
+    parsed.players[0].purchase_log=[{time:-60,key:'tango'},{time:10,key:'branches'}];
+    parsed.players[0].obs_placed=3;
+    const urls=[],fetchImpl=async url=>{urls.push(url);return {ok:true,json:async()=>parsed};};
+    enqueueLeagueMatch(f.db,2,100,{force:true,now:start});
+    const results=await runResultBatch(f.db,{now:()=>start,fetchImpl});
+    assert.equal(results.length,1);assert.equal(results[0].imported,true);assert.equal(results[0].enrichment,'ready');
+    assert.deepEqual(urls,['https://api.opendota.com/api/matches/2']);
+    assert.deepEqual(f.db.prepare('SELECT TeamRad,TeamDire,WinnerId FROM MatchTeam WHERE MatchId=2').get(),{TeamRad:1001,TeamDire:1002,WinnerId:1002});
+    assert.equal(f.db.prepare('SELECT TeamName FROM TeamInfo WHERE TeamId=1001').get().TeamName,'Renamed official team');
+    assert.deepEqual(f.db.prepare('SELECT PlayerId,TeamId FROM MatchTeamPlayer WHERE MatchId=2 ORDER BY PlayerId').all(),membership);
+    assert.equal(f.db.prepare('SELECT SeriesId FROM SeriesMatch WHERE MatchId=2').get().SeriesId,reference.seriesId);
+    assert.equal(tracked().TeamRad,1001);assert.equal(tracked().TeamDire,1002);assert.equal(tracked().SeriesId,reference.seriesId);
+    assert.equal(tracked().EnrichmentStatus,'ready');assert.equal(tracked().LastError,null);
+    assert.equal(f.db.prepare('SELECT COUNT(*) n FROM MatchPlayerTimeline WHERE MatchId=2').get().n,20);
+    assert.equal(f.db.prepare('SELECT COUNT(*) n FROM MatchPlayerAbilityUpgrades WHERE MatchId=2').get().n,2);
+    assert.equal(f.db.prepare('SELECT COUNT(*) n FROM MatchPlayerPurchases WHERE MatchId=2').get().n,2);
+    assert.equal(f.db.prepare('SELECT ObserversPlaced FROM MatchPlayer WHERE MatchId=2 AND PlayerId=1').get().ObserversPlaced,3);
+    assert.equal(readGameplaySnapshot(f.db,2).radiant_team_id,9999,'Preserve upstream IDs in the source archive');
+    assert.equal(refreshSeriesLifecycle(f.db,reference.seriesId).Status,'completed');
+    enqueueLeagueMatch(f.db,2,100,{force:true,now:start});
+    assert.equal((await runResultBatch(f.db,{now:()=>start,fetchImpl}))[0].enrichment,'ready');
+    assert.equal(f.db.prepare('SELECT COUNT(*) n FROM MatchPlayer WHERE MatchId=2').get().n,10);
+    assert.equal(f.db.prepare('SELECT COUNT(*) n FROM MatchPlayerAbilityUpgrades WHERE MatchId=2').get().n,2);
+    assert.equal(f.db.prepare('SELECT COUNT(*) n FROM SeriesMatch WHERE MatchId=2').get().n,1);
+  }finally{f.close();}
+});
+
+test('reimport fills missing participants under saved sides even when upstream team IDs are unavailable',()=>{
+  const f=fixture();try{
+    const job=queued(f);
+    f.db.exec(`INSERT INTO TeamInfo VALUES(9999,'Official override');
+      INSERT INTO MatchTeam(MatchId,TeamRad,TeamDire,WinnerId,SeriesId,Duration) VALUES(1,9999,1002,1002,0,1800)`);
+    f.db.prepare('INSERT INTO MatchLeague(MatchId,LeagueId,DatePlayed) VALUES(1,100,?)').run(start.toISOString());
+    const source={...payload(),radiant_team_id:0,dire_team_id:0};
+    assert.equal(importLeagueMatch(f.db,source,job,start).imported,true);
+    assert.equal(f.db.prepare('SELECT WinnerId FROM MatchTeam WHERE MatchId=1').get().WinnerId,1002);
+    assert.equal(f.db.prepare('SELECT TeamRad FROM TrackedLeagueMatches WHERE MatchId=1').get().TeamRad,9999);
+    assert.deepEqual(f.db.prepare('SELECT TeamId,COUNT(*) n FROM MatchTeamPlayer WHERE MatchId=1 GROUP BY TeamId ORDER BY TeamId').all(),
+      [{TeamId:1002,n:5},{TeamId:9999,n:5}]);
+    assert.equal(f.db.prepare('SELECT COUNT(*) n FROM MatchPlayer WHERE MatchId=1 AND PlayerSlot<128 AND Winner=0').get().n,5);
+    assert.equal(f.db.prepare('SELECT COUNT(*) n FROM MatchPlayer WHERE MatchId=1 AND PlayerSlot>=128 AND Winner=1').get().n,5);
+  }finally{f.close();}
+});
+
+test('team overrides do not bypass saved player, hero or side identity checks',()=>{
+  const f=fixture();try{
+    const job=queued(f);importLeagueMatch(f.db,payload(),job,start);
+    updateMatchRecord(f.db,{matchId:1,teamRad:9999,teamDire:1002,winnerId:9999,originalTeamRad:1001,originalTeamDire:1002,leagueId:100});
+    const before=f.db.prepare('SELECT * FROM MatchTeam').all(),links=f.db.prepare('SELECT * FROM SeriesMatch').all();
+    for(const alter of [data=>{data.players[0].account_id=999;},data=>{data.players[0].hero_id=50;},
+      data=>{[data.players[0].player_slot,data.players[5].player_slot]=[data.players[5].player_slot,data.players[0].player_slot];}]){
+      const source=payload();alter(source);
+      assert.throws(()=>importLeagueMatch(f.db,source,job,start),/saved match participants/);
+      assert.deepEqual(f.db.prepare('SELECT * FROM MatchTeam').all(),before);
+      assert.deepEqual(f.db.prepare('SELECT * FROM SeriesMatch').all(),links);
+    }
   }finally{f.close();}
 });
 test('shared request budget counts requests before sending and reserves headroom for results',()=>{

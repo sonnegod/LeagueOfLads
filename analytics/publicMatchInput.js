@@ -34,12 +34,15 @@ export function normalizePublicMatches(playerId, matches) {
 // Parameters are documented at https://docs.opendota.com/ (player matches).
 // Yield bounded pages rather than retaining a player's entire history in memory.
 export async function* publicMatchPages(playerId, { fetchImpl = fetchOpenDota,
-  pause = ms => new Promise(resolve => setTimeout(resolve, ms)), pageSize = 100, maxPages = 100 } = {}) {
+  pause = ms => new Promise(resolve => setTimeout(resolve, ms)), pageSize = 100, maxPages = 100,
+  lookbackDays = ANALYTICS_DEFAULTS.publicLookbackDays } = {}) {
+  if(!Number.isSafeInteger(lookbackDays)||lookbackDays<1||lookbackDays>ANALYTICS_DEFAULTS.publicLookbackDays)
+    throw new RangeError('Invalid public history window');
   let previousPage = null;
   for (let page = 0; page < maxPages; page += 1) {
     const url = new URL(`https://api.opendota.com/api/players/${playerId}/matches`);
     url.searchParams.set('game_mode', '22');
-    url.searchParams.set('date', String(ANALYTICS_DEFAULTS.publicLookbackDays));
+    url.searchParams.set('date', String(lookbackDays));
     url.searchParams.set('limit', String(pageSize));
     url.searchParams.set('offset', String(page * pageSize));
     let matches;

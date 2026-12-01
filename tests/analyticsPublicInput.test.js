@@ -11,7 +11,7 @@ test('public input keeps measured zeros, rejects missing values, and computes si
   assert.deepEqual(rows.map(row => [row.MatchId, row.Kills, row.Won]), [[1, 0, 1], [3, 0, 0]]);
 });
 
-test('public history requests paginate the 90-day window and retry transient failures', async () => {
+test('public history requests paginate the 180-day window and retry transient failures', async () => {
   const requests = [];
   let calls = 0;
   const fetchImpl = async url => {
@@ -24,7 +24,19 @@ test('public history requests paginate the 90-day window and retry transient fai
   for await (const page of publicMatchPages(12, { fetchImpl, pause: async () => {}, pageSize: 2 })) rows.push(...page);
   assert.equal(rows.length, 3);
   assert.deepEqual(requests.map(url => url.searchParams.get('offset')), ['0', '0', '2']);
-  assert.equal(requests.every(url => url.searchParams.get('date') === '90'), true);
+  assert.equal(requests.every(url => url.searchParams.get('date') === '180'), true);
+});
+
+test('incremental collection uses the requested short window without changing match filters',async()=>{
+  const requests=[];
+  for await(const page of publicMatchPages(12,{lookbackDays:2,pause:async()=>{},fetchImpl:async url=>{
+    requests.push(new URL(url));return {ok:true,json:async()=>[match]};
+  }}))assert.equal(page.length,1);
+  assert.equal(requests[0].searchParams.get('date'),'2');
+  assert.equal(requests[0].searchParams.get('game_mode'),'22');
+  for(const lookbackDays of [0,-1,181,NaN])await assert.rejects(async()=>{
+    for await(const page of publicMatchPages(12,{lookbackDays,fetchImpl:()=>assert.fail('Invalid window must not make a request')}))void page;
+  },/Invalid public history window/);
 });
 
 test('invalid or repeating pages fail instead of declaring incomplete coverage fresh', async () => {

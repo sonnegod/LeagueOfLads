@@ -15,6 +15,7 @@ export default function MatchEditorPanel({ onMatchUpdated, leagueId, refreshKey 
   const [team1, setTeam1] = useState("");
   const [team2, setTeam2] = useState("");
   const [winner, setWinner] = useState("");
+  const [seriesId,setSeriesId]=useState('');
 
   const [original, setOriginal] = useState(null);
 
@@ -44,7 +45,7 @@ export default function MatchEditorPanel({ onMatchUpdated, leagueId, refreshKey 
         setMessage("Enter a Match ID or match link.");
         return;
     }
-    if(original&&(team1!==original.team1||team2!==original.team2||winner!==original.winner)
+    if(original&&(team1!==original.team1||team2!==original.team2||winner!==original.winner||seriesId!==String(original.seriesId||''))
       &&!window.confirm('Discard your unsaved match changes and load this game?'))return;
 
     setMatchId(id);
@@ -63,6 +64,7 @@ export default function MatchEditorPanel({ onMatchUpdated, leagueId, refreshKey 
         setTeam1(String(data.team1.TeamId ?? ''));
         setTeam2(String(data.team2.TeamId ?? ''));
         setWinner(String(data.winner?.TeamId ?? ''));
+        setSeriesId(String(data.seriesId??record?.seriesId??''));
         setMessage("Match loaded successfully.");
 
         //helps check for change
@@ -97,11 +99,16 @@ export default function MatchEditorPanel({ onMatchUpdated, leagueId, refreshKey 
       setMessage("Load a match, select two different teams, and select their winner.");
       return;
     }
+    if(seriesId&&(!/^\d+$/.test(seriesId)||!Number.isSafeInteger(Number(seriesId))||Number(seriesId)<=0)){
+      setMessage('Enter a valid series ID, or leave it blank to use the existing matching rules.');
+      return;
+    }
 
     if (
         team1 === original.team1 &&
         team2 === original.team2 &&
-        winner === original.winner
+        winner === original.winner &&
+        seriesId === String(original.seriesId||'')
     ) {
         setMessage("No changes detected.");
         return;
@@ -122,6 +129,8 @@ export default function MatchEditorPanel({ onMatchUpdated, leagueId, refreshKey 
 
           team1Old: original.team1,
           team2Old: original.team2,
+          originalSeriesId: original.seriesId??null,
+          ...(seriesId&&seriesId!==String(original.seriesId||'')?{seriesId}:{}),
           ...(leagueId?{leagueId}:{}),
         })
       });
@@ -129,17 +138,18 @@ export default function MatchEditorPanel({ onMatchUpdated, leagueId, refreshKey 
       const result = await res.json();
 
       if (res.ok&&result.success) {
-        setMessage("Match updated successfully!");
+        setMessage(`Match updated successfully!${result.seriesId?` Linked to series #${result.seriesId}.`:''}`);
         
         //need to reset new values
         const details=await fetch(`/api/matchEdit/${encodeURIComponent(original.matchId)}${leagueId?`?leagueId=${leagueId}`:''}`)
           .then(response=>response.ok?response.json():null).catch(()=>null);
+        setSeriesId(String(details?.seriesId??result.seriesId??''));
         setOriginal(current=>({...current,
             team1,
             team2,
             winner,
             playedAt:details?.playedAt??current.playedAt,
-            seriesId:details?details.seriesId:current.seriesId,
+            seriesId:details?details.seriesId:result.seriesId,
             team1Name:details?.team1?.TeamName||teamList.find(t=>String(t.TeamId)===team1)?.TeamName||current.team1Name,
             team2Name:details?.team2?.TeamName||teamList.find(t=>String(t.TeamId)===team2)?.TeamName||current.team2Name,
         }));
@@ -169,7 +179,7 @@ export default function MatchEditorPanel({ onMatchUpdated, leagueId, refreshKey 
       });
       const result=await response.json();
       if(!response.ok||!result.success)throw new Error(result.error||'Delete failed.');
-      setOriginal(null);setMatchId('');setTeam1('');setTeam2('');setWinner('');
+      setOriginal(null);setMatchId('');setTeam1('');setTeam2('');setWinner('');setSeriesId('');
       setMessage(`Match ${id} deleted successfully.`);
       onMatchUpdated?.();
       setRevision(value=>value+1);
@@ -199,7 +209,7 @@ export default function MatchEditorPanel({ onMatchUpdated, leagueId, refreshKey 
           type="text"
           value={matchId}
           disabled={loading}
-          onChange={e => {setMatchId(e.target.value);setOriginal(null);setTeam1('');setTeam2('');setWinner('');setMessage('');}}
+          onChange={e => {setMatchId(e.target.value);setOriginal(null);setTeam1('');setTeam2('');setWinner('');setSeriesId('');setMessage('');}}
           placeholder="Enter match ID or paste a link"
         />
         <button type="submit" disabled={loading}>{busy==='load'?'Loading…':'Load'}</button>
@@ -262,6 +272,11 @@ export default function MatchEditorPanel({ onMatchUpdated, leagueId, refreshKey 
             </option>
         )}
       </select>
+      <label htmlFor={`${formId}-series`}>Series ID</label>
+      <input id={`${formId}-series`} type="text" inputMode="numeric" value={seriesId}
+        disabled={loading||!original} onChange={event=>setSeriesId(event.target.value.trim())}
+        placeholder="Optional series ID" aria-describedby={`${formId}-series-help`} />
+      <small id={`${formId}-series-help`} className="match-editor-series-help">Enter a different series ID to move this game into that series. Otherwise, existing matching rules apply.</small>
       </div>
       <div className="match-editor-actions">
       <button

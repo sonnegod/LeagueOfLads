@@ -171,6 +171,24 @@ test('public collection distinguishes success from failure without erasing prior
   } finally { f.close(); }
 });
 
+test('public scouting covers six months while retaining recent-game weighting and the chosen cutoff',()=>{
+  const f=fixture();try{
+    f.game(1,'2026-01-01');
+    const from=new Date(Date.parse(f.config.asOf)-180*86400000).toISOString();
+    const insert=f.pub.prepare('INSERT INTO PublicMatchPlayer VALUES(?,1,?,1,?)');
+    insert.run(1,15,'2025-08-01T12:00:00.000Z');
+    insert.run(2,15,'2026-01-02T12:00:00.000Z');
+    insert.run(3,16,from);
+    insert.run(4,17,new Date(Date.parse(from)-1).toISOString());
+    insert.run(5,18,f.config.asOf);
+    const data=f.store.context(f.config),player=data.players[1];
+    assert.equal(data.coverage.public.lookbackDays,180);
+    assert.equal(player.publicGames,3);
+    assert.deepEqual(player.publicHeroes.map(hero=>[hero.id,hero.games]),[[15,2],[16,1]]);
+    assert.ok(player.publicHeroes[0].weightedGames<1,'Old observations remain discounted rather than weighted as recent games');
+  }finally{f.close();}
+});
+
 test('private patch curation and boundary overrides are scoped, validated and reversible',()=>{
   const f=fixture();try{
     f.game(1,'2026-01-01');const context=f.store.context(f.config),patch=context.meta.current.key;

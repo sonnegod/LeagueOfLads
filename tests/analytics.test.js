@@ -180,12 +180,18 @@ test('signup-era facts partition roster/stand-in/stage, deduplicate joins, and p
   } finally { f.close(); }
 });
 
-test('only time-available public samples within 90 days enter private features, never safe status', () => {
+test('only time-available public samples within 180 days enter private features, never safe status', () => {
   const f = fixture();
   try {
+    const from=new Date(at.getTime()-180*86400000).toISOString();
+    for(const [id,date] of [[11,new Date(at.getTime()-120*86400000).toISOString()],[12,from],[13,new Date(Date.parse(from)-1).toISOString()]]){
+      f.publicDb.prepare('INSERT INTO PublicMatchPlayer VALUES (?,3,1,777,2,3,?)').run(id,date);
+      f.publicDb.prepare('INSERT INTO PublicMatchAvailability VALUES (?,3,?)').run(id,'2026-10-02T12:00:00.000Z');
+    }
     buildAnalytics(f);
     const features = f.analytics.prepare('SELECT * FROM PrivatePlayerFeatures WHERE PlayerId = 3').get();
-    assert.equal(features.SampleCount, 6);
+    assert.equal(features.SampleCount, 8,'Includes previously excluded 90–180-day history but excludes older, future and unobserved matches');
+    assert.equal(features.WindowStartUtc,from);
     assert.equal(features.AverageKills, 777);
     assert.equal(features.QualityStatus, 'ready');
     const payload = JSON.stringify(safeAnalyticsStatus(f.analytics, at));

@@ -662,13 +662,17 @@ router.post('/admin/updateMatchTeams', (req, res) => {
 
   try {
     // Call your DB function that handles validation & update
-    const result = db.adminUpdateMatch(matchId, teamRad, teamDire, winnerId, originalTeamRad, originalTeamDire, leagueId);
+    const seriesOptions={
+      ...(Object.hasOwn(req.body,'seriesId')?{seriesId:req.body.seriesId}:{}),
+      ...(Object.hasOwn(req.body,'originalSeriesId')?{originalSeriesId:req.body.originalSeriesId}:{}),
+    };
+    const result = db.adminUpdateMatch(matchId, teamRad, teamDire, winnerId, originalTeamRad, originalTeamDire, leagueId, seriesOptions);
     if (!result.success) {
 
       return res.status(result.status || 400).json({ error: result.message });
     }
 
-    res.json({ success: true});
+    res.json({ success: true, seriesId: result.seriesId});
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Internal server error' });

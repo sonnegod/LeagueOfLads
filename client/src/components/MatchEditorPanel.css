@@ -50,6 +50,8 @@
 .match-editor-empty { margin:0; }
 .match-editor-fields { display:grid; gap:8px; }
 .match-editor-fields select { width:100%; min-width:0; box-sizing:border-box; margin-bottom:6px; }
+.match-editor-fields input { width:100%; min-width:0; box-sizing:border-box; }
+.match-editor-series-help { color:var(--muted-text,#94a3b8); font-size:12px; line-height:1.5; }
 .match-editor-actions { display:flex; flex-wrap:wrap; gap:8px; }
 .match-editor-actions .ui-button-primary { flex:1; }
 .match-editor-message { font-weight:600; overflow-wrap:anywhere; }

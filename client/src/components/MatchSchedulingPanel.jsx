@@ -50,6 +50,8 @@ export default function MatchSchedulingPanel({seasonId,refreshKey}) {
     </div>
     {error&&<p role="alert" className="match-scheduling-error">{error}</p>}{message&&<p role="status">{message}</p>}
     {!data?(!error&&<p>Loading match scheduling…</p>):!sid?<p>Create a season to begin scheduling.</p>:<>
+      <MatchImportAdmin seasonId={sid} refreshKey={`${refreshKey}:${refresh}`}/>
+      <HeldMatchDrafts key={sid} seasonId={sid} refreshKey={`${refreshKey}:${refresh}`}/>
       {data.messages.length>0&&<section className="ui-panel match-scheduling-card"><h3>Scheduling posts needing review</h3><p className="match-scheduling-help">Review the saved post below, correct or create the fixture in the card below, then select it here and Resolve. Resolving links the post; it does not correct the fixture’s time or teams.</p>
         {data.messages.map(m=><article className="match-review-post" key={m.MessageId}>
           <p className="match-scheduling-help">{date(m.AuthoredAtUtc)} NY · {m.IssueCode?.replaceAll('_',' ')}{m.Deleted?' · Deleted post':''}{m.EditedAtUtc?` · Edited ${date(m.EditedAtUtc)} NY`:''}</p>
@@ -60,8 +62,6 @@ export default function MatchSchedulingPanel({seasonId,refreshKey}) {
               <button type="button" className="match-review-delete" disabled={busy} onClick={()=>deleteReview(m)}>Delete</button></div>
           </form>
         </article>)}</section>}
-      <HeldMatchDrafts key={sid} seasonId={sid} refreshKey={`${refreshKey}:${refresh}`}/>
-      <MatchImportAdmin seasonId={sid} refreshKey={`${refreshKey}:${refresh}`}/>
       <section className="ui-panel match-scheduling-card"><h3>{fixture.eventId?`Edit fixture #${fixture.eventId}`:'Add a fixture'}</h3>
         <p className="match-scheduling-help">A fixture records an upcoming series between two teams. Set its kickoff time, stage and format, and update it here when plans change. Groups use BO2; choose the saved format for playoffs and tiebreakers.</p>
         <form className="match-scheduling-form" onSubmit={e=>{e.preventDefault();const body={...fixture,team1Key:Number(fixture.team1Key),team2Key:Number(fixture.team2Key),bestOf:Number(fixture.bestOf),

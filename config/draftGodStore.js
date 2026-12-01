@@ -4,6 +4,7 @@ import { buildDraftIntelligence } from './draftIntelligence.js';
 import { metaWeight, patchAt } from '../shared/metaPolicy.js';
 import { DEFAULT_FORMAT, MODEL_VERSION, TRAITS, validateDraftState } from '../shared/draftModel.js';
 import { ensureRosterDisplayOrderSchema, readRosterOrder } from './rosterDisplayOrder.js';
+import {ANALYTICS_DEFAULTS} from '../analytics/config.js';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 export default class DraftGodStore {
@@ -131,9 +132,9 @@ export default class DraftGodStore {
       players[player.id] = { ...player, games: row?.games || 0, wins: row?.wins || 0, effectiveGames: row?.effectiveGames || 0, practiceGames:row?.practiceGames || 0,
         heroes: Object.values(row?.heroes || {}).sort((a, b) => b.games - a.games), publicHeroes: [], publicGames: 0, publicFresh: false };
     }
-    let publicStatus = { status: 'unavailable', latestMatchAt: null, lastSuccessAt: null };
+    let publicStatus = { status: 'unavailable', latestMatchAt: null, lastSuccessAt: null,lookbackDays:ANALYTICS_DEFAULTS.publicLookbackDays };
     try {
-      const from = new Date(Date.parse(config.asOf) - 30 * 86400000).toISOString();
+      const from = new Date(Date.parse(config.asOf) - ANALYTICS_DEFAULTS.publicLookbackDays * 86400000).toISOString();
       const placeholders = ids.map(() => '?').join(',');
       const rows = this.publicDb.prepare(`SELECT PlayerId, HeroId, Won, DateCreated FROM PublicMatchPlayer
         WHERE PlayerId IN (${placeholders}) AND DateCreated >= ? AND DateCreated < ?`).all(...ids, from, config.asOf);
@@ -162,7 +163,8 @@ export default class DraftGodStore {
         player.publicGames = player.publicHeroes.reduce((sum, h) => sum + h.games, 0);
       }
       const lastSuccessAt = syncs.map(s => s.LastSuccessAt).filter(Boolean).sort().at(-1) || null;
-      publicStatus = { status: ids.every(id => players[id].publicFresh) ? 'fresh' : 'partial / stale', latestMatchAt: latest, lastSuccessAt };
+      publicStatus = { status: ids.every(id => players[id].publicFresh) ? 'fresh' : 'partial / stale', latestMatchAt: latest, lastSuccessAt,
+        lookbackDays:ANALYTICS_DEFAULTS.publicLookbackDays };
     } catch { /* League-only analysis remains available with explicit public-data status. */ }
     const heroProfiles = Object.fromEntries(this.db.prepare('SELECT * FROM DraftGodHeroProfiles WHERE UpdatedAt <= ?').all(config.asOf)
       .filter(r => patchAt(history.meta.patches,r.UpdatedAt)?.key===history.meta.current?.key)
