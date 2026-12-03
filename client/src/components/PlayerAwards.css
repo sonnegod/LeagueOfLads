@@ -10,6 +10,22 @@
   border-radius: 50%; color: #dbeafe; background: #101b30; cursor: pointer; line-height: 1; }
 .player-award-highlight:hover { border-color: #8ab4ff; background: #17243b; }
 .player-award-highlight:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 3px; }
+.player-award-highlight--hero { width:44px; height:44px; flex-basis:44px; border-radius:9px; }
+.player-hero-award { display:inline-flex; position:relative; width:36px; height:36px; flex:0 0 36px; line-height:1; }
+.player-hero-award--compact { width:28px; height:28px; flex-basis:28px; }
+.player-hero-medal { display:flex; align-items:center; justify-content:center; position:absolute; bottom:-4px;
+  box-sizing:border-box; width:17px; height:17px; filter:drop-shadow(0 1px 1px #020617); }
+.player-hero-medal--most-played { left:-4px; }
+.player-hero-medal--win-rate { right:-4px; }
+.player-hero-award--compact .player-hero-medal { width:14px; height:14px; bottom:-3px; }
+.player-hero-award--compact .player-hero-medal--most-played { left:-3px; }
+.player-hero-award--compact .player-hero-medal--win-rate { right:-3px; }
+.player-hero-medal--gold { color:#fcd778; }
+.player-hero-medal--silver { color:#cbd5e1; }
+.player-hero-medal--bronze { color:#d9a078; }
+.player-award-flags .player-award-placement--gold { color:#fcd778; background:#3b3018; }
+.player-award-flags .player-award-placement--silver { color:#dbe4f0; background:#2a3343; }
+.player-award-flags .player-award-placement--bronze { color:#e7af89; background:#39291f; }
 .player-awards-open { padding: 7px 5px; color: var(--primary, #8ab4ff); cursor: pointer; border: 0;
   background: transparent; font: inherit; font-size: .8rem; }
 .player-awards-open:hover { text-decoration: underline; }

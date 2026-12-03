@@ -84,6 +84,7 @@ export default class PlayerAwardsStore {
         .map(player => [player.PlayerId, player.Name]));
       const groups = new Map();
       for (const [playerId, awards] of cache.players) for (const award of awards) {
+        if (award.heroId && award.place > 1) continue;
         const { games, wins, winRate, rosterSource, teamGames, ...details } = award;
         if (!groups.has(award.id)) groups.set(award.id, { ...details, holders: [] });
         groups.get(award.id).holders.push({ playerId, name: names.get(playerId) || `Player ${playerId}`,
@@ -95,7 +96,8 @@ export default class PlayerAwardsStore {
       const byName = (a, b) => a.name.localeCompare(b.name) || a.playerId - b.playerId;
       for (const award of cache.catalog) {
         award.holders.sort(byName);
-        if (cache.leagueStandings[award.type]) award.placements = cache.leagueStandings[award.type].map(({ place, records }) => ({
+        const standings = award.heroId ? cache.heroStandings.get(award.id) : cache.leagueStandings[award.type];
+        if (standings) award.placements = standings.map(({ place, records }) => ({
           place, holders: records.map(record => ({ playerId: record.playerId,
             name: names.get(record.playerId) || `Player ${record.playerId}`, games: record.games,
             wins: record.wins, winRate: winRate(record) })).sort(byName),
@@ -151,19 +153,28 @@ export default class PlayerAwardsStore {
       create('winningest', 'Winningest Player')).forEach(add);
     awardLeaders(career.players, 0, byGames,
       create('veteran', 'League Veteran')).forEach(add);
-    const minimum = PLAYER_AWARD_CRITERIA.allTimeHeroGames;
+    const minimum = PLAYER_AWARD_CRITERIA.allTimeHeroGames, heroStandings = new Map();
     for (const [heroId, heroPlayers] of career.heroes) {
       const hero = { heroId, heroName: heroes.get(heroId) || `Hero ${heroId}` };
-      awardLeaders(heroPlayers, minimum, byRate, create('hero_specialist', 'Hero Specialist', hero)).forEach(add);
-      awardLeaders(heroPlayers, 0, byGames, create('hero_loyalist', 'Hero Loyalist', hero)).forEach(add);
+      for (const [type, title, minimumGames, compare] of [['hero_specialist', 'Hero Specialist', minimum, byRate], ['hero_loyalist', 'Hero Loyalist', 0, byGames]]) {
+        const places = topPlaces(heroPlayers, minimumGames, compare), factory = create(type, title, hero);
+        heroStandings.set(`all-time:${type}:${heroId}`, places);
+        for (const { place, records } of places) for (const record of records) {
+          const award = factory(record);
+          add({ ...award, id: place === 1 ? award.id : `${award.id}:place:${place}`, place,
+            shared: records.length > 1, tiedPlayers: records.length, minimumGames,
+            games: record.games, wins: record.wins, winRate: winRate(record) });
+        }
+      }
     }
     this.champions().forEach(add);
     const priority = award => award.type === 'champion' ? 0 : 1;
     const typePriority = { champion: 0, winningest: 1, hero_specialist: 2, veteran: 3, hero_loyalist: 4 };
     for (const awards of players.values()) awards.sort((a, b) => priority(a) - priority(b)
       || (b.leagueId || 0) - (a.leagueId || 0)
+      || (a.place || 1) - (b.place || 1)
       || typePriority[a.type] - typePriority[b.type] || (a.heroName || '').localeCompare(b.heroName || ''));
-    return { players, leagueStandings: {
+    return { players, heroStandings, leagueStandings: {
       winningest: topPlaces(career.players, PLAYER_AWARD_CRITERIA.playerGames, byRate),
       veteran: topPlaces(career.players, 0, byGames),
     } };

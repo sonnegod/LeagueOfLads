@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Award, Trophy } from 'lucide-react';
 import HeroDisplay from '../components/HeroDisplay';
-import { PlayerAwardsCriteria } from '../components/PlayerAwards';
+import { PlayerAwardsCriteria, PlayerAwardIcon } from '../components/PlayerAwards';
 import './AwardsPage.css';
 
 const number = value => Number(value).toLocaleString();
@@ -29,7 +29,7 @@ function LeaguePlacements({ award }) {
   const labels = { 1: '1st', 2: '2nd', 3: '3rd' };
   return <div className="awards-placements">{placements.map(({ place, holders }) =>
     <div key={place} className="awards-placement" aria-label={`${labels[place]} place`}>
-      <span className={`awards-place awards-place-${place}`}>{labels[place]}</span>
+      <span className={`awards-place awards-place-${place}`}>{award.heroId ? <PlayerAwardIcon award={{ ...award, place }} compact /> : labels[place]}</span>
       <Holders award={{ ...award, holders, shared: holders.length > 1 }} sharedLabel={`Tied for ${labels[place]}`} />
     </div>)}
   </div>;
@@ -79,11 +79,11 @@ export default function AwardsPage() {
             ? `Highest overall win rate · minimum ${award.minimumGames} games` : 'Most league games played · no minimum'}</p><LeaguePlacements award={award} />
         </article>)}</div></section>}
       {['all', 'heroes'].includes(category) && heroes.length > 0 && <section className="ui-panel awards-hero-panel" aria-labelledby="hero-records-heading">
-        <h2 id="hero-records-heading">Hero records</h2><p className="awards-muted">All seasons combined. Tied leaders share the award; each holder’s own record is shown.</p>
+        <h2 id="hero-records-heading">Hero records</h2><p className="awards-muted">Gold, silver and bronze across all seasons. Ties share a medal.</p>
         <div className="awards-table-wrap"><table><thead><tr><th scope="col">Hero</th><th scope="col">Hero Specialist<small>Highest win rate · minimum {data.criteria.allTimeHeroGames} games</small></th>
           <th scope="col">Hero Loyalist<small>Most games played · no minimum</small></th></tr></thead><tbody>{heroes.map(hero => <tr key={hero.id}>
             <th scope="row"><HeroDisplay heroId={hero.id} heroName={hero.name} iconSize={32} /></th>
-            <td><Holders award={hero.hero_specialist} /></td><td><Holders award={hero.hero_loyalist} /></td></tr>)}</tbody></table></div>
+            <td>{hero.hero_specialist ? <LeaguePlacements award={hero.hero_specialist} /> : <Holders />}</td><td>{hero.hero_loyalist ? <LeaguePlacements award={hero.hero_loyalist} /> : <Holders />}</td></tr>)}</tbody></table></div>
       </section>}
       {['all', 'champion'].includes(category) && champions.length > 0 && <section aria-labelledby="champions-heading"><h2 id="champions-heading">League champions</h2>
         <div className="awards-champions-grid">{champions.map(award => <article className="ui-panel awards-champion" key={award.id}>

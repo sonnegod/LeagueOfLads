@@ -93,7 +93,8 @@ test('hero win rate awards require 10 games, share exact ties, and ignore duplic
       assert.equal(store.forPlayer(playerId).awards.some(a => a.heroId && a.scope === 'season'), false);
     }
     assert.equal('seasonHeroGames' in store.forPlayer(1).criteria, false);
-    assert.deepEqual(store.forPlayer(3).awards, []);
+    assert.equal(store.forPlayer(3).awards.some(a => a.type === 'hero_specialist'), false);
+    assert.equal(store.forPlayer(3).awards.find(a => a.type === 'hero_loyalist').place, 3);
     assert.deepEqual(store.forPlayer(999).awards, []);
   } finally { f.db.close(); }
 });
@@ -306,6 +307,36 @@ test('league record placements include three distinct results, preserve exact ti
     assert.equal(store.forPlayer(7).awards.some(a => a.type === 'winningest'), false);
     const veteran = awards.find(a => a.type === 'veteran');
     assert.deepEqual(veteran.placements.map(p => p.holders.map(h => h.playerId)), [[2],[4],[6]]);
-    assert.equal(awards.filter(a => a.heroId).some(a => a.placements), false);
+    assert.equal(awards.filter(a => a.heroId).every(a => a.placements.length <= 3), true);
+  } finally { f.db.close(); }
+});
+
+test('hero medals rank both categories independently, share exact ties, and agree between profiles and catalog', () => {
+  const f = fixture();
+  try {
+    f.db.exec('CREATE TABLE PlayerInfo(PlayerId INTEGER PRIMARY KEY,PlayerName TEXT)');
+    f.league(10);
+    for (const [id, games, wins] of [[1,20,16],[2,10,8],[3,30,21],[4,12,6],[5,11,3],[6,9,9]]) {
+      f.db.prepare('INSERT INTO PlayerInfo VALUES(?,?)').run(id, `Player ${id}`); f.games(10,id,games,wins);
+    }
+    const store = new PlayerAwardsStore(f.db), catalog = store.catalog().awards;
+    const specialist = catalog.find(a => a.type === 'hero_specialist');
+    const loyalist = catalog.find(a => a.type === 'hero_loyalist');
+    assert.deepEqual(specialist.placements.map(p => p.holders.map(h => h.playerId)), [[1,2],[3],[4]]);
+    assert.deepEqual(loyalist.placements.map(p => p.holders.map(h => h.playerId)), [[3],[1],[4]]);
+    assert.equal(catalog.filter(a => a.type === 'hero_specialist').length, 1, 'One catalog entry per category/hero');
+    assert.equal(specialist.holders.length, 2, 'Catalog holders remain the gold holders');
+    for (const award of [specialist, loyalist]) for (const row of award.placements) for (const holder of row.holders) {
+      const profile = store.forPlayer(holder.playerId).awards.find(a => a.type === award.type && a.heroId === award.heroId);
+      assert.equal(profile.place, row.place); assert.equal(profile.games, holder.games); assert.equal(profile.winRate, holder.winRate);
+      assert.equal(profile.shared, row.holders.length > 1);
+      assert.equal(profile.id, row.place === 1 ? award.id : `${award.id}:place:${row.place}`);
+    }
+    assert.equal(store.forPlayer(5).awards.some(a => a.heroId), false);
+    assert.equal(store.forPlayer(6).awards.some(a => a.heroId), false, 'Below-minimum wins do not outrank qualifying players');
+    f.games(10,5,20,20);
+    const changed = store.catalog().awards.find(a => a.type === 'hero_loyalist');
+    assert.deepEqual(changed.placements[0].holders.map(h => h.playerId), [5]);
+    assert.equal(store.forPlayer(3).awards.find(a => a.type === 'hero_loyalist').place, 2, 'Medals follow corrected/current totals');
   } finally { f.db.close(); }
 });
