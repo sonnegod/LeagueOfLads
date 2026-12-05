@@ -6,6 +6,9 @@ import { ensureRosterDisplayOrderSchema, readRosterOrder } from './rosterDisplay
 import { DraftScoutingReader } from '../analytics/draftScouting.js';
 import { rosterEvidence, DRAFT_EVIDENCE_VERSION } from '../shared/draftEvidence.js';
 import { buildTeamDraftProfile } from '../shared/draftTendencies.js';
+import { buildDraftPositionPhases } from '../shared/draftPositionPhases.js';
+import { buildRosterDraftHistory } from '../shared/draftRosterHistory.js';
+import { toHeroSlug } from './heroNames.js';
 import DraftWorkspaceStore from './draftWorkspaceStore.js';
 import { DRAFT_GOD_OWNER_ID } from '../middleware/checkDraftGod.js';
 import { emptyDraftPlan } from '../shared/draftPlan.js';
@@ -132,13 +135,27 @@ export default class DraftGodStore {
     const prepared = this.scouting.read(leagueId, config.asOf, config.metaMode || 'adaptive',
       { playerIds: ids, getMeta: cutoff => readDraftMeta(this.db, cutoff) });
     config = { ...config, asOf: prepared.asOf };
-    const history = prepared.history, players = {};
+    const history = prepared.history, players = {}, seasonComfort = new Map();
+    const selectedPlayers = new Set(ids);
+    for (const match of history.raw) {
+      if (!season.ExternalLeagueId || match.leagueId !== season.ExternalLeagueId) continue;
+      for (const player of match.players) {
+        if (!selectedPlayers.has(player.PlayerId)) continue;
+        if (!seasonComfort.has(player.PlayerId)) seasonComfort.set(player.PlayerId, { games: 0, wins: 0, heroes: new Map() });
+        const row = seasonComfort.get(player.PlayerId), won = Number(player.TeamId === match.winner);
+        row.games++; row.wins += won;
+        if (!row.heroes.has(player.HeroId)) row.heroes.set(player.HeroId, { id: player.HeroId, games: 0, wins: 0 });
+        const hero = row.heroes.get(player.HeroId); hero.games++; hero.wins += won;
+      }
+    }
     for (const player of known) {
       const row = history.players[player.id];
       players[player.id] = { ...player, games: row?.games || 0, wins: row?.wins || 0, effectiveGames: row?.effectiveGames || 0,
         effectiveWins: row?.effectiveWins || 0, practiceGames:row?.practiceGames || 0,
         currentGames: row?.currentGames || 0, lastPlayedAt: row?.lastPlayedAt || null,
-        heroes: Object.values(row?.heroes || {}).sort((a, b) => b.games - a.games), ...prepared.public.players[player.id] };
+        heroes: Object.values(row?.heroes || {}).sort((a, b) => b.games - a.games), ...prepared.public.players[player.id],
+        seasonComfort: { games: seasonComfort.get(player.id)?.games || 0, wins: seasonComfort.get(player.id)?.wins || 0,
+          heroes: [...(seasonComfort.get(player.id)?.heroes.values() || [])].sort((a, b) => b.games - a.games || b.wins - a.wins || a.id - b.id) } };
     }
     const heroProfiles = Object.fromEntries(this.db.prepare('SELECT * FROM DraftGodHeroProfiles WHERE UpdatedAt <= ?').all(config.asOf)
       .filter(r => patchAt(history.meta.patches,r.UpdatedAt)?.key===history.meta.current?.key)
@@ -146,15 +163,30 @@ export default class DraftGodStore {
     if (history.meta.current) for (const r of this.db.prepare('SELECT * FROM DraftGodHeroProfileVersions WHERE PatchKey=?').all(history.meta.current.key)) {
       heroProfiles[r.HeroId]={roles:JSON.parse(r.RolesJson),tags:JSON.parse(r.TagsJson),updatedAt:r.UpdatedAt,patch:r.PatchKey};
     }
+    const historicalNames = new Map();
+    const historicalName = (league, team) => {
+      const key = `${league}:${team}`;
+      if (!historicalNames.has(key)) historicalNames.set(key, this.db.prepare(`SELECT
+        COALESCE(n.DisplayName,r.DisplayName,t.TeamName,'Team ' || ids.TeamId) name FROM (SELECT ? TeamId) ids
+        LEFT JOIN TeamInfo t ON t.TeamId=ids.TeamId
+        LEFT JOIN LeagueTeamNames n ON n.TeamId=ids.TeamId AND n.LeagueId=?
+        LEFT JOIN LeagueRosterEntries r ON r.TeamId=ids.TeamId AND r.LeagueId=?`).get(team, league, league).name);
+      return historicalNames.get(key);
+    };
     const intelligence=buildDraftIntelligence(history,config,{our:our.teamId,opponent:opponent.teamId},history.meta);
     const context = { meta: { ...history.meta, stale:!history.meta.checkedAt || this.now()-Date.parse(history.meta.checkedAt)>7*86400000,
       patches:history.meta.patches.map(({heroes,...p})=>({...p,changedHeroes:Object.keys(heroes).length})), mode:config.metaMode || 'adaptive', counts:history.patchCounts }, intelligence,
       modelVersion: MODEL_VERSION, generatedAt: new Date(this.now()).toISOString(), asOf: config.asOf, analytics: prepared.snapshot,
       season: { id: season.SeasonId, name: season.LeagueName, leagueId },
-      heroes: this.db.prepare('SELECT HeroId id, HeroName name FROM HeroInfo ORDER BY HeroName').all(),
+      heroes: this.db.prepare('SELECT HeroId id, HeroName name FROM HeroInfo ORDER BY HeroName').all()
+        .map(hero => ({ ...hero, portraitUrl: `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/${toHeroSlug(hero.name)}.png` })),
       players, heroProfiles, heroRates: history.heroRates, evaluation: prepared.evaluation || null, globalMeta: prepared.globalMeta,
       teamDraftProfiles: Object.fromEntries(['our', 'opponent'].map(side => [side,
-        buildTeamDraftProfile(history, config.lineups[side].map(p => p.id), history.meta, config.metaMode || 'adaptive')])),
+        { ...buildTeamDraftProfile(history, config.lineups[side].map(p => p.id), history.meta, config.metaMode || 'adaptive'),
+          positionPhases: buildDraftPositionPhases(history, config.lineups[side]),
+          previousDrafts: buildRosterDraftHistory(history, config.lineups[side].map(p => p.id)).map(row => ({ ...row,
+            selectedTeamName: historicalName(row.leagueId, row.selectedTeamId),
+            opponentTeamName: historicalName(row.leagueId, row.opponentTeamId) })) }])),
       matchups: Object.fromEntries(Object.entries(history.matchups).filter(([,r])=>r.effectiveGames>=5)),
       teams: { [our.key]: { ...(history.teams[our.teamId] || { games: 0, heroes: {}, pairs: {}, bans: {} }), name: our.name, teamId: our.teamId },
         [opponent.key]: { ...(history.teams[opponent.teamId] || { games: 0, heroes: {}, pairs: {}, bans: {} }), name: opponent.name, teamId: opponent.teamId } },

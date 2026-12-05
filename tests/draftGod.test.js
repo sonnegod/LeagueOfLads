@@ -77,6 +77,29 @@ test('signup teams and five-player rosters are available before team IDs or matc
   } finally { f.close(); }
 });
 
+test('position phases use published drafts and selected roles, respecting the cutoff without another analytics build', () => {
+  const f = fixture(); try {
+    f.game(1, '2026-01-01'); f.game(2, '2026-01-04');
+    const data = f.context(f.config);
+    const profile = data.teamDraftProfiles.our.positionPhases;
+    assert.equal(profile.first.drafts, 1, 'Future games stay outside the scouting cutoff');
+    assert.equal(profile.second.drafts, 0);
+    assert.deepEqual(profile.first.positions[1].phases, [1, 0, 0]);
+    assert.equal(data.teamDraftProfiles.opponent.positionPhases.second.drafts, 1);
+    assert.deepEqual(data.teamDraftProfiles.our.previousDrafts.map(row => row.matchId), [1]);
+    assert.equal(data.teamDraftProfiles.opponent.previousDrafts[0].selectedTeamName, 'Opponent');
+    assert.equal(data.teamDraftProfiles.opponent.previousDrafts[0].opponentTeamName, 'Our team');
+    assert.equal(data.teamDraftProfiles.opponent.previousDrafts[0].actions.length, 24);
+    f.db.exec('DELETE FROM PickInfo');
+    const changed = structuredClone(f.config);
+    changed.lineups.our[0].role = 5; changed.lineups.our[4].role = 1;
+    const after = f.store.context(changed);
+    assert.deepEqual(after.teamDraftProfiles.our.positionPhases.first.positions[5].phases, [1, 0, 0]);
+    assert.equal(after.analytics.runId, data.analytics.runId, 'Position changes reuse the published scouting facts');
+    assert.deepEqual(after.teamDraftProfiles.our.previousDrafts, data.teamDraftProfiles.our.previousDrafts, 'History comes from Analytics even after source draft rows disappear');
+  } finally { f.close(); }
+});
+
 test('Draft God signup lineups follow the saved roster display order', () => {
   const f = fixture();
   try {
@@ -87,6 +110,33 @@ test('Draft God signup lineups follow the saved roster display order', () => {
       f.db.prepare("INSERT INTO TeamRosterPlayers (TeamSubmissionId, Slot, PlayerId, FinalizedAt) VALUES (1, ?, ?, '2026-01-01')").run(slot, 5 - slot);
     }
     assert.deepEqual(roster(), [2, 5, 1, 4, 3]);
+  } finally { f.close(); }
+});
+
+test('league comfort contains only selected-season played heroes and counts from the published cutoff', () => {
+  const f = fixture(); try {
+    f.game(1, '2026-01-01', 10); f.game(2, '2026-01-02', 20); f.game(3, '2026-01-02T13:00:00Z', 20, 200);
+    f.game(4, '2026-01-04', 20);
+    f.db.exec('UPDATE MatchPlayer SET HeroId=20 WHERE MatchId IN (1,4) AND PlayerId=1');
+    f.db.exec('DELETE FROM PickInfo WHERE MatchId=3'); // Played heroes count even when no captain draft is saved.
+    const data = f.context(f.config);
+    assert.equal(data.players[1].games, 3, 'Broader historical evidence stays available to the model');
+    assert.deepEqual(data.players[1].seasonComfort, { games: 2, wins: 1, heroes: [{ id: 1, games: 2, wins: 1 }] });
+    assert.deepEqual(data.players[6].seasonComfort, { games: 2, wins: 1, heroes: [{ id: 6, games: 2, wins: 1 }] });
+    f.db.exec('DELETE FROM MatchPlayer WHERE MatchId=2');
+    assert.deepEqual(f.store.context(f.config).players[1].seasonComfort, data.players[1].seasonComfort, 'Requests use published Analytics, not newly changed raw rows');
+    const prior = { ...f.config, seasonId: 1 };
+    assert.deepEqual(f.store.context(prior).players[1].seasonComfort.heroes, [{ id: 20, games: 1, wins: 1 }]);
+  } finally { f.close(); }
+});
+
+test('league comfort never falls back to earlier seasons when a signup season has no linked league yet', () => {
+  const f = fixture(); try {
+    f.game(1, '2026-01-01', 20);
+    f.db.exec('UPDATE LeagueSeasons SET ExternalLeagueId=NULL WHERE SeasonId=3');
+    const data = f.context({ ...f.config, seasonId: 3, ourTeam: 's1', opponentTeam: 's2' });
+    assert.equal(data.players[1].games, 1);
+    assert.deepEqual(data.players[1].seasonComfort, { games: 0, wins: 0, heroes: [] });
   } finally { f.close(); }
 });
 
@@ -202,6 +252,27 @@ test('public scouting covers six months while retaining recent-game weighting an
     assert.deepEqual(player.publicHeroes.map(hero=>[hero.id,hero.games]),[[15,2],[16,1]]);
     assert.ok(player.publicHeroes[0].weightedGames<1,'Old observations remain discounted rather than weighted as recent games');
   }finally{f.close();}
+});
+
+test('recent public practice shows a full 30 days from published facts, including cached snapshots and earlier cutoffs', () => {
+  const f = fixture(); try {
+    f.game(1, '2026-01-01');
+    const cutoff = new Date('2026-01-10T12:00:00Z').getTime(), day = 86400000;
+    const insert = f.pub.prepare('INSERT INTO PublicMatchPlayer VALUES (?,1,?,?,?)');
+    insert.run(1, 15, 1, new Date(cutoff - day).toISOString());
+    insert.run(2, 15, 0, new Date(cutoff - 20 * day).toISOString());
+    insert.run(3, 16, 1, new Date(cutoff - 30 * day).toISOString());
+    insert.run(4, 17, 1, new Date(cutoff - 30 * day - 1).toISOString());
+    insert.run(5, 18, 1, new Date(cutoff).toISOString());
+    const config = { ...f.config, asOf: new Date(cutoff).toISOString() };
+    const data = f.context(config);
+    assert.deepEqual(data.players[1].recentPublicHeroes, [{ id: 15, games: 2, wins: 1 }, { id: 16, games: 1, wins: 1 }]);
+    assert.deepEqual(data.players[6].recentPublicHeroes, []);
+    f.pub.exec('DELETE FROM PublicMatchPlayer');
+    assert.deepEqual(f.store.context(config).players[1].recentPublicHeroes, data.players[1].recentPublicHeroes, 'Published facts work without a rebuild or live source reads');
+    const earlier = f.store.context({ ...config, asOf: new Date(cutoff - 7 * day).toISOString() });
+    assert.deepEqual(earlier.players[1].recentPublicHeroes.map(hero => [hero.id, hero.games]), [[16, 1], [17, 1], [15, 1]]);
+  } finally { f.close(); }
 });
 
 test('private patch curation and boundary overrides are scoped, validated and reversible',()=>{

@@ -5,13 +5,17 @@ import HeroDisplay from '../components/HeroDisplay';
 import { emptyDraftPlan, planBrief, placeDraftTarget, DRAFT_PLAN_SECTIONS, DRAFT_PLAN_PHASES, draftTargetSection } from '../../../shared/draftPlan.js';
 import styles from '../utils/draftSelectStyles';
 import DraftPlanMenu from './DraftPlanMenu';
+import DraftPositionPhases from './DraftPositionPhases';
+import DraftPreviousDrafts from './DraftPreviousDrafts';
 
 const labels = DRAFT_PLAN_SECTIONS;
 const dragType = 'application/x-lads-draft-hero';
+const heroRecord = ({ games, wins }) => `${games} games · ${games > 0 && Number.isFinite(wins) ? `${Math.round(100 * wins / games)}% WR` : '— WR'}`;
 
 export default function DraftPrep({ data, config, plan = emptyDraftPlan(), onChange, canEdit, onDraft, onRefresh, busy, report }) {
   const [side, setSide] = useState('opponent'), [copied, setCopied] = useState(''), [picker, setPicker] = useState(null);
   const [dragging, setDragging] = useState(null), [dropSection, setDropSection] = useState(null);
+  const [view, setView] = useState('heroes');
   const searchAnchor = useRef(null), dragged = useRef(false);
   const names = new Map(data.heroes.map(h => [h.id, h.name]));
   const heroOptions = data.heroes.map(h => ({ value: h.id, label: h.name }));
@@ -52,27 +56,45 @@ export default function DraftPrep({ data, config, plan = emptyDraftPlan(), onCha
     <span><strong>{names.get(heroId)}</strong><small>{caption}</small></span>{canEdit && (plan.targets.some(t => t.heroId === heroId) ? <Check size={13} /> : <Plus size={13} />)}
   </button>;
   const profile = data.teamDraftProfiles?.[side];
+  const historyHero = action => {
+    const name = names.get(action.heroId) || `Hero ${action.heroId}`;
+    const portrait = data.heroes.find(hero => hero.id === action.heroId)?.portraitUrl;
+    const player = data.players[action.playerId];
+    const description = `${name}${player ? ` · ${player.name}` : ''}${action.phase ? ` · Phase ${action.phase}` : ''}${action.order ? ` · Draft action ${action.order}` : ' · Order unknown'}`;
+    return <button key={`${action.heroId}:${action.order}`} type="button" className="dg-history-hero" data-hero-id={action.heroId}
+      {...dragProps(action.heroId, action.playerId)} disabled={!canEdit || busy} title={description} aria-label={`Plan ${name}${action.phase ? ` from phase ${action.phase}` : ''}`}
+      aria-pressed={plan.targets.some(target => target.heroId === action.heroId)} aria-haspopup="menu" aria-expanded={picker?.heroId === action.heroId}
+      onClick={event => openPicker(event.currentTarget, action.heroId, action.playerId)}>
+      <small>{action.order ?? '?'}</small><img src={portrait || `/heroes/icons/${action.heroId}.png`} alt="" loading="lazy" width={56} height={32}
+        onError={event => { const fallback = `/heroes/icons/${action.heroId}.png`; if (event.currentTarget.getAttribute('src') !== fallback) event.currentTarget.src = fallback; }} />
+    </button>;
+  };
   const selectedTarget = plan.targets.find(t => t.heroId === picker?.heroId);
   return <div className="dg-prep-workspace">
     <section className="dg-opponent-brief">
-      <div className="dg-brief-toolbar"><div className="ui-tabs"><button className="ui-tab" aria-pressed={side === 'opponent'} onClick={() => setSide('opponent')}>Opponent</button><button className="ui-tab" aria-pressed={side === 'our'} onClick={() => setSide('our')}>Our team</button></div>
+      <div className="dg-brief-toolbar"><div className="ui-tabs"><button className="ui-tab" aria-pressed={side === 'opponent'} onClick={() => { setSide('opponent'); setPicker(null); }}>Opponent</button><button className="ui-tab" aria-pressed={side === 'our'} onClick={() => { setSide('our'); setPicker(null); }}>Our team</button></div>
         <div className="dg-controls"><button type="button" onClick={() => document.getElementById('draft-plan').scrollIntoView({ behavior: 'smooth', block: 'start' })}>Plan · {plan.targets.length}</button><button disabled={busy || !canEdit} onClick={onRefresh}>Refresh scouting</button></div></div>
       <div className="dg-brief-heading"><h2>{data.teams[side === 'our' ? config.ourTeam : config.opponentTeam].name}</h2>
         <span className="dg-muted">{profile?.games || 0} games with 3+ selected players</span></div>
-      <p className="dg-muted dg-brief-help">League comfort spans recorded roles and patches; recent public practice is shown separately. Select a hero to choose a plan section, or drag it into the plan.</p>
+      <nav className="ui-tabs dg-scout-views" aria-label="Scouting views">
+        <button type="button" className="ui-tab" aria-pressed={view === 'heroes'} onClick={() => { setView('heroes'); setPicker(null); }}>Top heroes</button>
+        <button type="button" className="ui-tab" aria-pressed={view === 'drafts'} onClick={() => { setView('drafts'); setPicker(null); }}>Previous drafts <span>{profile?.previousDrafts?.length || 0}</span></button>
+      </nav>
+      {view === 'drafts' ? <DraftPreviousDrafts key={side} drafts={profile?.previousDrafts || []} renderHero={historyHero} /> : <>
+      <p className="dg-muted dg-brief-help">League comfort uses {data.season?.name || 'the selected season'}; recent public practice is shown separately. Select a hero to choose a plan section, or drag it into the plan.</p>
+      <DraftPositionPhases profile={profile?.positionPhases} lineup={config.lineups[side]} players={data.players} />
       <div className="dg-scout-roster">{config.lineups[side].map(slot => {
         const player = data.players[slot.id], override = side === 'our' ? plan.pools[slot.id] : null;
-        const league = player.heroes.filter(h => !override?.exclude.includes(h.id)).slice(0, 3);
-        const recent = player.publicHeroes.filter(h => (h.recentGames ?? h.recentPracticeGames ?? 0) > 0)
-          .sort((a, b) => (b.recentGames ?? b.recentPracticeGames) - (a.recentGames ?? a.recentPracticeGames)).slice(0, 3);
+        const league = (player.seasonComfort?.heroes || []).filter(h => !override?.exclude.includes(h.id)).slice(0, 3);
+        const recent = (player.recentPublicHeroes || []).slice(0, 3);
         return <article className="dg-panel dg-scout-player" key={slot.id}>
           <header><span className="dg-position">{slot.role ? `Pos ${slot.role}` : 'Flex'}</span><h3>{player.name}</h3><a href={`https://www.dotabuff.com/players/${slot.id}`} target="_blank" rel="noreferrer">Dotabuff ↗</a></header>
-          <div className="dg-scout-pool"><h4>League comfort <span>{player.games} games</span></h4>
-            <div className="dg-scout-heroes">{league.map(h => chip(h.id, slot.id, `${h.games} games · ${h.wins} wins`))}
+          <div className="dg-scout-pool"><h4>League comfort <span>{player.seasonComfort?.games || 0} games · this season</span></h4>
+            <div className="dg-scout-heroes">{league.map(h => chip(h.id, slot.id, heroRecord(h)))}
               {override?.include.filter(id => !league.some(h => h.id === id)).map(id => chip(id, slot.id, 'Captain confirmed', true))}</div>
-            {!league.length && !override?.include.length && <p className="dg-muted">No recorded league pool.</p>}</div>
-          <div className="dg-scout-pool"><h4>Recent public practice <span>14 days</span></h4>
-            <div className="dg-scout-heroes">{recent.map(h => chip(h.id, slot.id, h.recentGames === undefined ? 'Recently observed' : `${h.recentGames} games`))}</div>
+            {!league.length && !override?.include.length && <p className="dg-muted">No recorded pool this season.</p>}</div>
+          <div className="dg-scout-pool"><h4>Recent public practice <span>30 days</span></h4>
+            <div className="dg-scout-heroes">{recent.map(h => chip(h.id, slot.id, heroRecord(h)))}</div>
             {!recent.length && <p className="dg-muted">No recent games observed.</p>}
             <small className={`dg-source-note${!player.publicFresh ? ' dg-warning' : ''}`}>{player.publicFresh ? 'Collection current' : 'Collection stale or unverified'}{player.lastPublicSuccessAt ? ` · ${new Date(player.lastPublicSuccessAt).toLocaleDateString()}` : ''}</small></div>
           {side === 'our' && <details className="dg-pool-adjust"><summary>Our pool notes</summary>
@@ -90,6 +112,7 @@ export default function DraftPrep({ data, config, plan = emptyDraftPlan(), onCha
         <div className="dg-habit-heroes">{Object.entries(profile?.heroes || {}).sort((a, b) => b[1].weight - a[1].weight).slice(0, 8)
           .map(([id, h]) => chip(Number(id), null, `${h.picks} roster games`))}</div>
         {!profile?.games && <p className="dg-muted">No shared roster history yet. Use the individual player pools above.</p>}</section>
+      </>}
     </section>
     <aside id="draft-plan" className="dg-panel dg-plan-editor" aria-label="Match preparation plan">
       <header><h2>Draft plan</h2><button type="button" onClick={copy}><Copy size={14} />{copied === planBrief(data, config, plan) ? 'Copied' : 'Copy brief'}</button></header>

@@ -216,13 +216,18 @@ export class DraftScoutingReader {
     const playerEvidence = ids => {
       const players = {};
       const from = new Date(Date.parse(asOf) - ANALYTICS_DEFAULTS.publicLookbackDays * day).toISOString();
+      const recentFrom = new Date(Date.parse(asOf) - 30 * day).toISOString();
+      const recentHeroes = db.prepare(`SELECT HeroId id,COUNT(*) games,SUM(Won) wins FROM DraftScoutingPublicMatches
+        WHERE RunId=? AND PlayerId=? AND PlayedAt>=? AND PlayedAt<? GROUP BY HeroId
+        ORDER BY games DESC,wins DESC,HeroId`);
       for (const id of ids) {
         const stored = prepared ? db.prepare('SELECT Data FROM DraftScoutingPublicHeroes WHERE RunId=? AND Mode=? AND PlayerId=?').get(snapshot.RunId, mode, id) : null;
         const heroes = stored ? unpack(stored.Data) : prepared ? [] : publicHeroes(db.prepare(`SELECT HeroId,Won,PlayedAt FROM DraftScoutingPublicMatches
           WHERE RunId=? AND PlayerId=? AND PlayedAt>=? AND PlayedAt<? ORDER BY MatchId`).iterate(snapshot.RunId, id, from, asOf), meta, mode, value.baselines);
         const success = db.prepare('SELECT LastSuccessAt FROM DraftScoutingPublicSync WHERE RunId=? AND PlayerId=?').get(snapshot.RunId, id)?.LastSuccessAt || null;
         const latest = db.prepare('SELECT MAX(PlayedAt) latest FROM DraftScoutingPublicMatches WHERE RunId=? AND PlayerId=? AND PlayedAt>=? AND PlayedAt<?').get(snapshot.RunId, id, from, asOf).latest;
-        players[id] = { publicHeroes: heroes, publicGames: heroes.reduce((n, h) => n + h.games, 0),
+        players[id] = { publicHeroes: heroes, recentPublicHeroes: recentHeroes.all(snapshot.RunId, id, recentFrom, asOf),
+          publicGames: heroes.reduce((n, h) => n + h.games, 0),
           publicPracticeGames: heroes.reduce((n, h) => n + (h.practiceGames || 0), 0), lastPublicSuccessAt: success,
           publicFresh: Boolean(snapshot.PublicAvailable) && (this.now() - Date.parse(requestedAsOf) > 2 * day
             || Boolean(success && this.now() - Date.parse(success) < 2 * day)
