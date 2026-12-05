@@ -11,11 +11,12 @@ export function playerHeroes(data, playerId) {
   if (!player) return [];
   const rows = new Map();
   const row = id => {
-    if (!rows.has(id)) rows.set(id, { heroId: id, season: 0, seasonWins: 0, league: 0, leagueWins: 0, sincePatch: 0, pubs: 0, pubs180: 0, confirmed: false });
+    if (!rows.has(id)) rows.set(id, { heroId: id, season: 0, seasonWins: 0, league: 0, leagueWins: 0, career: 0, careerWins: 0, careerLast: null, sincePatch: 0, pubs: 0, pubs180: 0, confirmed: false });
     return rows.get(id);
   };
   for (const hero of player.seasonComfort?.heroes || []) Object.assign(row(hero.id), { season: hero.games, seasonWins: hero.wins });
   for (const hero of player.heroes || []) Object.assign(row(hero.id), { league: hero.games, leagueWins: hero.wins });
+  for (const hero of player.careerHeroes || []) Object.assign(row(hero.id), { career: hero.games, careerWins: hero.wins, careerLast: hero.lastPlayedAt });
   for (const [id, games] of Object.entries(player.sincePatchHeroes || {})) row(Number(id)).sincePatch = games;
   for (const hero of player.recentPublicHeroes || []) row(hero.id).pubs = hero.games;
   for (const hero of player.publicHeroes || []) row(hero.id).pubs180 = hero.games;

@@ -114,6 +114,7 @@
 .dg-chip-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 175px), 1fr)); gap: 5px; }
 .dg-chip-grid-wide { grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); }
 .dg-chip-stack { display: grid; gap: 4px; }
+.dg-page .dg-career .dg-chip { border-style: dashed; }
 .dg-chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .dg-section-dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--dg-pick); }
 .dg-section-ban { background: var(--dg-ban); }
@@ -156,6 +157,13 @@
 .dg-player > header { display: flex; align-items: center; gap: 7px; }
 .dg-player > header h3 { flex: 1; min-width: 0; overflow: hidden; font-size: .86rem; text-overflow: ellipsis; white-space: nowrap; }
 .dg-player > header a { color: #71849e; font-size: .62rem; white-space: nowrap; }
+/* A section's next set of heroes: numbered tabs down its right edge. */
+.dg-hero-pages { display: grid; grid-template-columns: minmax(0, 1fr) 18px; gap: 5px; }
+.dg-hero-pager { display: flex; flex-direction: column; gap: 3px; }
+.dg-page .dg-hero-pager button { justify-content: center; height: 26px; padding: 0; border: 1px solid #1e2a3d !important; border-radius: 4px;
+  background: #0b1424 !important; color: #71849e !important; font-size: .62rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dg-page .dg-hero-pager button:hover { border-color: #334155 !important; color: #cbd5e1 !important; }
+.dg-page .dg-hero-pager button[aria-pressed=true] { border-color: #3b82f6 !important; background: #1e3a5f !important; color: #fff !important; }
 .dg-player h4 { margin: 11px 0 5px; font-size: .66rem; text-transform: uppercase; letter-spacing: .04em; color: #94a3b8; }
 /* Pick timing: one neutral line on every card; only the label's color says which kind it is. */
 .dg-timing { display: grid; justify-items: start; gap: 3px; margin: 7px 0 0; padding: 4px 7px; border: 1px solid #1e2a3d; border-radius: 5px; background: #0b1424; color: #cbd5e1; font-size: .68rem; font-variant-numeric: tabular-nums; }

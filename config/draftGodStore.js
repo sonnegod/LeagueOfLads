@@ -172,13 +172,34 @@ export default class DraftGodStore {
         const hero = row.heroes.get(player.HeroId); hero.games++; hero.wins += won;
       }
     }
+    // Every league game each selected player has on a hero, for awareness. Unlike the model's history
+    // this keeps older seasons without a DatePlayed, dated by the match start time instead.
+    // Optional: skipped when the source match tables are unavailable, like the rest of the context.
+    const careerHeroes = new Map(), sources = ['MatchLeague', 'MatchTeam', 'MatchPlayer', 'MatchTeamPlayer'];
+    const haveSources = this.db.prepare(`SELECT COUNT(*) n FROM sqlite_master WHERE type='table' AND name IN (${sources.map(() => '?').join(',')})`).get(...sources).n === sources.length;
+    if (haveSources) for (const r of this.db.prepare(`WITH memberships AS (
+        SELECT MatchId,PlayerId,MIN(TeamId) TeamId FROM MatchTeamPlayer WHERE PlayerId IN (SELECT value FROM json_each(@ids))
+        GROUP BY MatchId,PlayerId HAVING COUNT(DISTINCT TeamId)=1),
+      games AS (SELECT mp.PlayerId,MIN(mp.HeroId) HeroId,MAX(t.TeamId=m.WinnerId) won,
+        COALESCE(datetime(ml.DatePlayed),datetime(m.StartTimeUtc,'unixepoch')) playedAt
+        FROM MatchLeague ml JOIN MatchTeam m ON m.MatchId=ml.MatchId JOIN MatchPlayer mp ON mp.MatchId=m.MatchId
+        JOIN memberships t ON t.MatchId=mp.MatchId AND t.PlayerId=mp.PlayerId
+        WHERE ml.LeagueId<=@league AND m.WinnerId IN (m.TeamRad,m.TeamDire) AND m.TeamRad<>m.TeamDire AND COALESCE(m.Rehost,0)=0
+          AND t.TeamId IN (m.TeamRad,m.TeamDire)
+        GROUP BY mp.MatchId,mp.PlayerId HAVING COUNT(DISTINCT mp.HeroId)=1)
+      SELECT PlayerId playerId,HeroId id,COUNT(*) games,SUM(won) wins,MAX(playedAt) lastPlayedAt FROM games
+      WHERE playedAt<datetime(@asOf) GROUP BY PlayerId,HeroId ORDER BY games DESC,wins DESC,HeroId`)
+      .all({ ids: JSON.stringify(ids), league: leagueId, asOf: config.asOf })) {
+      if (!careerHeroes.has(r.playerId)) careerHeroes.set(r.playerId, []);
+      careerHeroes.get(r.playerId).push({ id: r.id, games: r.games, wins: r.wins, lastPlayedAt: r.lastPlayedAt ? `${r.lastPlayedAt.replace(' ', 'T')}Z` : null });
+    }
     for (const player of known) {
       const row = history.players[player.id];
       players[player.id] = { ...player, games: row?.games || 0, wins: row?.wins || 0, effectiveGames: row?.effectiveGames || 0,
         effectiveWins: row?.effectiveWins || 0, practiceGames:row?.practiceGames || 0,
         currentGames: row?.currentGames || 0, lastPlayedAt: row?.lastPlayedAt || null,
         heroes: Object.values(row?.heroes || {}).sort((a, b) => b.games - a.games), ...prepared.public.players[player.id],
-        sincePatchHeroes: sincePatch.get(player.id) || {},
+        sincePatchHeroes: sincePatch.get(player.id) || {}, careerHeroes: careerHeroes.get(player.id) || [],
         seasonComfort: { games: seasonComfort.get(player.id)?.games || 0, wins: seasonComfort.get(player.id)?.wins || 0,
           heroes: [...(seasonComfort.get(player.id)?.heroes.values() || [])].sort((a, b) => b.games - a.games || b.wins - a.wins || a.id - b.id) } };
     }
