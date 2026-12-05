@@ -91,3 +91,16 @@
   .site-manager-badge { font-size: .65rem; }
   .site-analytics-table th, .site-analytics-table td { padding: var(--space-2) var(--space-2); }
 }
+.draftgod-access-table th:nth-child(2) { text-align:left !important; }
+.draftgod-access-table td:nth-child(2) { text-align:left !important; }
+.draftgod-access-table td small { display:block; margin-top:var(--space-1); color:#94a3b8; font-size:.68rem; }
+.draftgod-access-roster { color:#cbd5e1; font-size:.8rem; line-height:1.5; }
+.draftgod-access-error { margin:0 0 var(--space-4); color:#fca5a5; font-size:.85rem; }
+.content .draftgod-access-switch { display:inline-flex; align-items:center; gap:var(--space-2); padding:var(--space-1) var(--space-3) var(--space-1) var(--space-1) !important;
+  border:1px solid #334155 !important; border-radius:20px !important; background:#111827 !important; color:#94a3b8 !important; font-size:.75rem; font-weight:600; cursor:pointer; }
+.draftgod-access-switch > span { width:26px; height:14px; border-radius:7px; background:#334155; position:relative; transition:background .15s; }
+.draftgod-access-switch > span::after { content:''; position:absolute; top:2px; left:2px; width:10px; height:10px; border-radius:50%; background:#94a3b8; transition:transform .15s; }
+.content .draftgod-access-switch.is-on { border-color:#0369a1 !important; color:#7dd3fc !important; }
+.draftgod-access-switch.is-on > span { background:#0369a1; }
+.draftgod-access-switch.is-on > span::after { transform:translateX(12px); background:#e0f2fe; }
+.draftgod-access-switch:disabled { opacity:.6; cursor:wait; }

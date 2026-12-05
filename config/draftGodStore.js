@@ -8,12 +8,24 @@ import { rosterEvidence, DRAFT_EVIDENCE_VERSION } from '../shared/draftEvidence.
 import { buildTeamDraftProfile } from '../shared/draftTendencies.js';
 import { buildDraftPositionPhases } from '../shared/draftPositionPhases.js';
 import { buildRosterDraftHistory } from '../shared/draftRosterHistory.js';
+import { buildBanScouting, buildLeagueWindow } from '../shared/draftBanScouting.js';
 import { toHeroSlug } from './heroNames.js';
 import DraftWorkspaceStore from './draftWorkspaceStore.js';
 import { DRAFT_GOD_OWNER_ID } from '../middleware/checkDraftGod.js';
 import { emptyDraftPlan } from '../shared/draftPlan.js';
+import { applyDraftOps } from '../shared/draftSync.js';
+import { attachSeries } from '../shared/draftSeries.js';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
+// Roster draft history (previous drafts, pick phases, pick & ban rates, ban scouting) covers this
+// season and the one before it: seasons run three to four months and rosters change between them.
+export const DRAFT_HISTORY_SEASONS = 2;
+export function recentLeagueHistory(history, seasonLeague) {
+  const leagues = [...new Set(history.raw.map(m => m.leagueId).filter(Number.isSafeInteger))]
+    .filter(id => !seasonLeague || id <= seasonLeague).sort((a, b) => b - a).slice(0, DRAFT_HISTORY_SEASONS);
+  const keep = new Set(leagues);
+  return { ...history, raw: history.raw.filter(m => keep.has(m.leagueId)), currentLeague: seasonLeague || leagues[0] || null, draftLeagues: leagues };
+}
 export default class DraftGodStore {
   constructor(db, { now = () => Date.now(), scouting = new DraftScoutingReader({ now }) } = {}) {
     this.db = db; this.now = now; this.scouting = scouting;
@@ -137,6 +149,18 @@ export default class DraftGodStore {
     config = { ...config, asOf: prepared.asOf };
     const history = prepared.history, players = {}, seasonComfort = new Map();
     const selectedPlayers = new Set(ids);
+    // League-wide picks and bans since the patch (or recent), and each selected player's games since it.
+    const league = buildLeagueWindow(history, config.asOf);
+    const patchStart = league.patchStartsAt ? Date.parse(league.patchStartsAt) : null, sincePatch = new Map();
+    if (patchStart !== null) for (const match of history.raw) {
+      const at = Date.parse(match.kickoff || match.date);
+      if (at < patchStart || at >= Date.parse(config.asOf)) continue;
+      for (const player of match.players) if (selectedPlayers.has(player.PlayerId)) {
+        const heroes = sincePatch.get(player.PlayerId) || {};
+        heroes[player.HeroId] = (heroes[player.HeroId] || 0) + 1;
+        sincePatch.set(player.PlayerId, heroes);
+      }
+    }
     for (const match of history.raw) {
       if (!season.ExternalLeagueId || match.leagueId !== season.ExternalLeagueId) continue;
       for (const player of match.players) {
@@ -154,6 +178,7 @@ export default class DraftGodStore {
         effectiveWins: row?.effectiveWins || 0, practiceGames:row?.practiceGames || 0,
         currentGames: row?.currentGames || 0, lastPlayedAt: row?.lastPlayedAt || null,
         heroes: Object.values(row?.heroes || {}).sort((a, b) => b.games - a.games), ...prepared.public.players[player.id],
+        sincePatchHeroes: sincePatch.get(player.id) || {},
         seasonComfort: { games: seasonComfort.get(player.id)?.games || 0, wins: seasonComfort.get(player.id)?.wins || 0,
           heroes: [...(seasonComfort.get(player.id)?.heroes.values() || [])].sort((a, b) => b.games - a.games || b.wins - a.wins || a.id - b.id) } };
     }
@@ -173,6 +198,7 @@ export default class DraftGodStore {
         LEFT JOIN LeagueRosterEntries r ON r.TeamId=ids.TeamId AND r.LeagueId=?`).get(team, league, league).name);
       return historicalNames.get(key);
     };
+    const teamHistory = recentLeagueHistory(history, season.ExternalLeagueId);
     const intelligence=buildDraftIntelligence(history,config,{our:our.teamId,opponent:opponent.teamId},history.meta);
     const context = { meta: { ...history.meta, stale:!history.meta.checkedAt || this.now()-Date.parse(history.meta.checkedAt)>7*86400000,
       patches:history.meta.patches.map(({heroes,...p})=>({...p,changedHeroes:Object.keys(heroes).length})), mode:config.metaMode || 'adaptive', counts:history.patchCounts }, intelligence,
@@ -180,13 +206,16 @@ export default class DraftGodStore {
       season: { id: season.SeasonId, name: season.LeagueName, leagueId },
       heroes: this.db.prepare('SELECT HeroId id, HeroName name FROM HeroInfo ORDER BY HeroName').all()
         .map(hero => ({ ...hero, portraitUrl: `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/${toHeroSlug(hero.name)}.png` })),
-      players, heroProfiles, heroRates: history.heroRates, evaluation: prepared.evaluation || null, globalMeta: prepared.globalMeta,
+      players, heroProfiles, heroRates: history.heroRates, league, evaluation: prepared.evaluation || null, globalMeta: prepared.globalMeta,
       teamDraftProfiles: Object.fromEntries(['our', 'opponent'].map(side => [side,
-        { ...buildTeamDraftProfile(history, config.lineups[side].map(p => p.id), history.meta, config.metaMode || 'adaptive'),
-          positionPhases: buildDraftPositionPhases(history, config.lineups[side]),
-          previousDrafts: buildRosterDraftHistory(history, config.lineups[side].map(p => p.id)).map(row => ({ ...row,
+        { ...buildTeamDraftProfile(teamHistory, config.lineups[side].map(p => p.id), history.meta, config.metaMode || 'adaptive'),
+          positionPhases: buildDraftPositionPhases(teamHistory, config.lineups[side]),
+          banScouting: buildBanScouting({ history: teamHistory, banning: config.lineups[side], against: config.lineups[side === 'our' ? 'opponent' : 'our'],
+            players, asOf: config.asOf, league }),
+          previousDrafts: this.withSeries(buildRosterDraftHistory(teamHistory, config.lineups[side].map(p => p.id)).map(row => ({ ...row,
+            previousSeason: row.leagueId !== teamHistory.currentLeague,
             selectedTeamName: historicalName(row.leagueId, row.selectedTeamId),
-            opponentTeamName: historicalName(row.leagueId, row.opponentTeamId) })) }])),
+            opponentTeamName: historicalName(row.leagueId, row.opponentTeamId) }))) }])),
       matchups: Object.fromEntries(Object.entries(history.matchups).filter(([,r])=>r.effectiveGames>=5)),
       teams: { [our.key]: { ...(history.teams[our.teamId] || { games: 0, heroes: {}, pairs: {}, bans: {} }), name: our.name, teamId: our.teamId },
         [opponent.key]: { ...(history.teams[opponent.teamId] || { games: 0, heroes: {}, pairs: {}, bans: {} }), name: opponent.name, teamId: opponent.teamId } },
@@ -197,13 +226,22 @@ export default class DraftGodStore {
     return context;
   }
 
+  // Which league series each previous draft belongs to.
+  withSeries(drafts) {
+    if (!drafts.length) return drafts;
+    const curated = new Map(this.db.prepare(`SELECT sm.MatchId matchId,MIN(sm.SeriesId) seriesId,s.Stage stage FROM SeriesMatch sm
+      LEFT JOIN SeriesInfo s ON s.SeriesId=sm.SeriesId WHERE sm.MatchId IN (SELECT value FROM json_each(?)) GROUP BY sm.MatchId`)
+      .all(JSON.stringify(drafts.map(d => d.matchId))).map(row => [row.matchId, row]));
+    return attachSeries(drafts, curated);
+  }
   listDrafts(actor = DRAFT_GOD_OWNER_ID, workspaceId = undefined) {
     if (workspaceId !== undefined) this.workspaces.access(workspaceId, actor);
+    const owner = actor === DRAFT_GOD_OWNER_ID, visible = JSON.stringify(this.workspaces.list(actor).map(w => w.id));
     return this.db.prepare(`SELECT d.DraftId id,d.Name name,d.Revision revision,d.UpdatedAt updatedAt,d.WorkspaceId workspaceId
-      FROM DraftGodDrafts d WHERE (?=? OR EXISTS(SELECT 1 FROM DraftGodWorkspaceMembers m WHERE m.WorkspaceId=d.WorkspaceId AND m.PlayerId=?))
+      FROM DraftGodDrafts d WHERE (? OR d.WorkspaceId IN (SELECT value FROM json_each(?)))
       AND (?=0 OR COALESCE(d.WorkspaceId,0)=?) ORDER BY d.UpdatedAt DESC LIMIT 50`)
-      .all(actor, DRAFT_GOD_OWNER_ID, actor, workspaceId === undefined ? 0 : 1, workspaceId || 0)
-      .map(row => ({ ...row, canEdit: this.workspaces.access(row.workspaceId, actor).canEdit }));
+      .all(owner ? 1 : 0, visible, workspaceId === undefined ? 0 : 1, workspaceId || 0)
+      .map(row => ({ ...row, canEdit: true }));
   }
   getDraft(id, actor = DRAFT_GOD_OWNER_ID) {
     const row = this.db.prepare('SELECT * FROM DraftGodDrafts WHERE DraftId = ?').get(id);
@@ -216,7 +254,7 @@ export default class DraftGodStore {
     const existing = id ? this.getDraft(id, actor) : null;
     const workspaceId = existing ? existing.workspaceId : input?.workspaceId || null;
     if (existing && input?.workspaceId !== undefined && input.workspaceId !== workspaceId) fail('A plan cannot change workspace.', 400);
-    this.workspaces.match(workspaceId, actor, input?.state?.config || {}, true);
+    this.workspaces.match(workspaceId, actor, input?.state?.config || {});
     const name = String(input?.name || '').trim();
     if (!name || name.length > 100) fail('Give this draft a name of up to 100 characters.');
     try { validateDraftState(input?.state); } catch (e) { fail(e.message); }
@@ -250,8 +288,15 @@ export default class DraftGodStore {
       .run(name, state, now, id, input.revision).changes) fail('This draft changed in another tab. Reopen it or save a new scenario.', 409);
     return this.getDraft(id, actor);
   }
+  // Live co-editing: apply someone's changes on top of the current version (see shared/draftSync.js).
+  // Synchronous read-modify-write, so concurrent requests apply one after another.
+  applyDraftChanges(id, ops, actor = DRAFT_GOD_OWNER_ID) {
+    const current = this.getDraft(id, actor);
+    const next = applyDraftOps(current, ops);
+    return this.saveDraft(id, { name: next.name, state: next.state, revision: current.revision }, actor);
+  }
   deleteDraft(id, actor = DRAFT_GOD_OWNER_ID) {
-    const row = this.getDraft(id, actor); this.workspaces.access(row.workspaceId, actor, true);
+    this.getDraft(id, actor);
     if (!this.db.prepare('DELETE FROM DraftGodDrafts WHERE DraftId=?').run(id).changes) fail('Draft not found', 404);
   }
   saveHeroProfile(id, input) {

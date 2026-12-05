@@ -536,6 +536,7 @@ CREATE TABLE DraftGodWorkspaces (
     TeamKey TEXT NOT NULL,
     Name TEXT NOT NULL,
     CreatedAt TEXT NOT NULL,
+    RevokedAt TEXT,
     UNIQUE(SeasonId, TeamKey)
 );
 CREATE TABLE DraftGodWorkspaceMembers (

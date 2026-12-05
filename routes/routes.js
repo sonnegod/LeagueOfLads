@@ -223,7 +223,8 @@ router.get('/rules', (req, res) => {
 router.use(publicSeasonRoutes);
 router.use('/analytics', publicAnalyticsRoutes);
 router.use('/betting', publicBettingRoutes);
-router.use('/site-management', createSiteManagementRouter({ bettingRoutes: adminBettingRoutes,
+const draftGodStore = new DraftGodStore(db.db);
+router.use('/site-management', createSiteManagementRouter({ bettingRoutes: adminBettingRoutes, draftWorkspaces: draftGodStore.workspaces,
   leagueAnalyticsRoutes: adminAnalyticsRoutes, onMutation: mutationRefresh,
   viewerDirectory:()=>analyticsPlayerDirectory(db.db) }));
 
@@ -644,7 +645,7 @@ router.get('/app/standings', async (req, res) => {
   }
 });
 
-router.use('/draftgod', createDraftGodRouter(new DraftGodStore(db.db)));
+router.use('/draft-lab', createDraftGodRouter(draftGodStore));
 
 router.post('/admin/updateMatchTeams', (req, res) => {
   

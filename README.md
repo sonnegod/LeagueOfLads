@@ -190,6 +190,18 @@ so teams do not need a linked Dota Team ID before planning. No separate database
 upload, migration command, or scheduled job is required. Public schedule JSON is at
 `GET /api/leagues/:leagueId/schedule`; edits use the existing admin authorization.
 
+## Deploys
+
+Pushing to `main` builds the frontend on GitHub and deploys it to the server. The deploy
+restarts only the PM2 processes whose code changed, by following imports from each process's
+entry script (`scripts/deploy/selectRestarts.js`). Frontend-only changes restart nothing, and
+the inhouse worker keeps its lobbies unless inhouse code changes. `npm ci` runs only when
+`package.json`/`package-lock.json` or the server's Node version changed; dependency changes
+restart every process. The last completed deploy is recorded in `.git/leagueoflads-deployed`.
+A failed deploy leaves it unchanged, so the next deploy repeats the skipped work. To force a
+full reinstall and restart on the next deploy, delete that file, or run `pm2 restart all` by hand.
+PM2 apps whose scripts live outside the checkout are no longer restarted by deploys.
+
 COMMANDS FOR THE SERVER
 ---
 sudo nano /etc/nginx/sites-enabled/dotawebsite

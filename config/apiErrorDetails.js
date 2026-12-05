@@ -2,7 +2,7 @@ import {STATUS_CODES} from 'node:http';
 
 const methods=new Set(['GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS']);
 // Mounts are application constants. Dynamic mount segments never enter analytics.
-const mounts=new Set(['api','admin','analytics','betting','signup','inhouses','rosters','matches','seasons','signups','draftgod','league-overview','match-records','schedule']);
+const mounts=new Set(['api','admin','analytics','betting','signup','inhouses','rosters','matches','seasons','signups','draft-lab','league-overview','match-records','schedule']);
 const labels={401:'Sign-in required',403:'Access denied',404:'Not found',409:'Conflict',413:'Payload too large',422:'Invalid request content',429:'Too many requests'};
 
 export const apiErrorLabel=status=>labels[status]||STATUS_CODES[status]||'HTTP error';

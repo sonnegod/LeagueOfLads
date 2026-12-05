@@ -64,13 +64,28 @@ jobs:
             test -d "$staging/assets"
             cd ~/LeagueOfLads
 
+            # The marker holds the last revision (and Node version) whose deploy
+            # finished. A failed attempt leaves it unchanged, so the next deploy
+            # repeats the skipped install and restarts. Without a usable marker,
+            # everything is reinstalled and restarted, as before.
+            marker=.git/leagueoflads-deployed
+            deployed="$(sed -n 1p "$marker" 2>/dev/null || true)"
+            deployed_node="$(sed -n 2p "$marker" 2>/dev/null || true)"
+            if [ "$deployed_node" != "$(node -v)" ] || ! git cat-file -e "$deployed^{commit}" 2>/dev/null; then
+              deployed=""
+            fi
+
             # Preserve the server's existing history and pull configuration.
             git pull origin main
 
             # Native server dependencies are still installed on the server.
             node -e 'const [major, minor] = process.versions.node.split(".").map(Number); if (!((major === 20 && minor >= 19) || (major === 22 && minor >= 12) || major > 22)) { console.error("Node 20.19+ or 22.12+ is required; Node 22.12+ is recommended."); process.exit(1); }'
-            
-            npm ci --no-audit --no-fund
+
+            if [ -z "$deployed" ] || [ ! -d node_modules ] || ! git diff --quiet "$deployed" HEAD -- package.json package-lock.json; then
+              npm ci --no-audit --no-fund
+            else
+              echo "Server dependencies unchanged; skipping npm ci."
+            fi
             # Copy assets first and index last, retaining older hashed assets
             # for browsers that already loaded the previous frontend.
             for entry in "$staging/"*; do
@@ -79,4 +94,11 @@ jobs:
               fi
             done
             sudo cp "$staging/index.html" /var/www/leagueoflads/
-            pm2 restart all
+
+            # Restart only the PM2 processes that load changed server code, so
+            # frontend-only deploys keep every worker (and inhouse lobby) running.
+            restarts="$(pm2 jlist | node scripts/deploy/selectRestarts.js "$deployed" HEAD)"
+            for name in $restarts; do
+              pm2 restart "$name"
+            done
+            printf '%s\n%s\n' "$(git rev-parse HEAD)" "$(node -v)" > "$marker"

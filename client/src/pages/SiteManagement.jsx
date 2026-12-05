@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import AnalyticsStatusPanel from '../components/AnalyticsStatusPanel';
 import BettingAdminPanel from '../components/BettingAdminPanel';
 import BettingTicketsAdmin from '../components/BettingTicketsAdmin';
+import DraftGodAccessPanel from '../components/DraftGodAccessPanel';
 import SiteViewerActivity from '../components/SiteViewerActivity';
 import SiteApiErrorBreakdown from '../components/SiteApiErrorBreakdown';
 import './SiteManagement.css';
@@ -31,7 +32,7 @@ function AnalyticsDashboard({ data }) {
 export default function SiteManagement() {
   const { user, loading } = useAuth();
   const [params, setParams] = useSearchParams();
-  const tabs = [['traffic', 'Activity & health'], ['analytics', 'Analytics'], ['betting', 'Betting'], ['tickets', 'Bet tickets']];
+  const tabs = [['traffic', 'Activity & health'], ['analytics', 'Analytics'], ['betting', 'Betting'], ['tickets', 'Bet tickets'], ['draft-lab', 'Draft Lab access']];
   const activeTab = tabs.some(([key]) => key === params.get('tab')) ? params.get('tab') : 'traffic';
   const [days, setDays] = useState(7);
   const [result, setResult] = useState(null);
@@ -72,7 +73,7 @@ export default function SiteManagement() {
     <header className="site-management-heading">
       <div><div className="site-management-title"><h1>Site Management</h1>
         <span className="site-manager-badge"><ShieldCheck size={14} aria-hidden="true" />Site manager</span></div>
-        <p>Viewer activity, API health, league analytics, and betting operations.</p></div>
+        <p>Viewer activity, API health, league analytics, betting operations, and Draft Lab access.</p></div>
       {activeTab === 'traffic' && <div className="ui-tabs site-analytics-range" role="group" aria-label="Analytics date range">
         <button type="button" className="ui-tab" onClick={() => setAttempt(value => value + 1)}>Refresh</button>
         {[[1, 'Today'], [7, '7 days'], [30, '30 days']].map(([value, label]) =>
@@ -90,6 +91,7 @@ export default function SiteManagement() {
     {activeTab === 'analytics' && <AnalyticsStatusPanel />}
     {activeTab === 'betting' && <BettingAdminPanel />}
     {activeTab === 'tickets' && <BettingTicketsAdmin />}
+    {activeTab === 'draft-lab' && <DraftGodAccessPanel />}
     {activeTab === 'traffic' && <>
     <div className="site-analytics-preview"><Info size={18} aria-hidden="true" />
       <p>{data ? <><strong>{data.collectionEnabled ? 'Signed-in activity collection enabled.' : 'Collection disabled in this environment.'}</strong>{' '}

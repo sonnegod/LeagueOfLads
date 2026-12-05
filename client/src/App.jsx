@@ -63,7 +63,7 @@ export default function App() {
           <Route path="/betting" element={<BettingPage />} />
           <Route path="/bet/matchup/:eventId" element={<BettingFixturePage />} />
         </Route>
-        <Route path="/draftgod" element={<Suspense fallback={<p>Loading Draft God…</p>}><DraftGodPage /></Suspense>} />
+        <Route path="/draft-lab" element={<Suspense fallback={<p>Loading Draft Lab…</p>}><DraftGodPage /></Suspense>} />
         <Route path="/live" element={<LiveMatchesPage />} />
         <Route path="/inhouses" element={<Suspense fallback={<p>Loading inhouses…</p>}><InhousesPage /></Suspense>} />
         <Route path="/privacy-policy" element={<PrivacyPolicy />} />

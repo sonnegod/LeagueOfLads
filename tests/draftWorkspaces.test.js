@@ -5,6 +5,7 @@ import express from 'express';
 import { readFileSync } from 'node:fs';
 import DraftGodStore from '../config/draftGodStore.js';
 import { createDraftGodRouter } from '../routes/draftGodRoutes.js';
+import { createSiteManagementRouter } from '../routes/siteManagementRoutes.js';
 import { canUseDraftGod, DRAFT_GOD_OWNER_ID } from '../middleware/checkDraftGod.js';
 import { DEFAULT_FORMAT, analyzeDraft, assignLineup } from '../shared/draftModel.js';
 import { emptyDraftPlan, applyDraftPlan, planBrief, placeDraftTarget, draftTargetSection, validateDraftPlan } from '../shared/draftPlan.js';
@@ -12,15 +13,17 @@ import { emptyDraftPlan, applyDraftPlan, planBrief, placeDraftTarget, draftTarge
 function fixture() {
   const db = new Database(':memory:'); db.exec(readFileSync(new URL('../scripts/db/ladsData.schema.sql', import.meta.url), 'utf8'));
   db.exec(`INSERT INTO LeagueSeasons(SeasonId,LeagueName,Status,CreatedAt,UpdatedAt) VALUES(1,'Test','active','now','now');
-    INSERT INTO SeasonTeams(TeamSubmissionId,SeasonId,TeamName,SubmittedAt,UpdatedAt) VALUES(1,1,'Alpha','now','now'),(2,1,'Beta','now','now')`);
-  for (const id of [DRAFT_GOD_OWNER_ID,1,2,3,4,5,6,7,8,9,10]) db.prepare('INSERT INTO PlayerInfo(PlayerId,PlayerName) VALUES(?,?)').run(id, `Player ${id}`);
+    INSERT INTO SeasonTeams(TeamSubmissionId,SeasonId,TeamName,CaptainId,SubmittedAt,UpdatedAt) VALUES(1,1,'Alpha',1,'now','now'),(2,1,'Beta',6,'now','now'),(3,1,'Gamma',13,'now','now')`);
+  for (const id of [DRAFT_GOD_OWNER_ID,1,2,3,4,5,6,7,8,9,10,12,13]) db.prepare('INSERT INTO PlayerInfo(PlayerId,PlayerName) VALUES(?,?)').run(id, `Player ${id}`);
   for (let id = 1; id <= 20; id++) db.prepare('INSERT INTO HeroInfo VALUES(?,?)').run(id, `Hero ${id}`);
+  // Alpha has a finalized roster; Beta only its sign-up roster; Gamma is never provisioned.
+  for (const id of [1,2,3,4,5]) db.prepare("INSERT INTO TeamRosterPlayers VALUES(1,?,?,'now')").run(id, id - 1);
+  for (const id of [6,7,8,9,10]) db.prepare("INSERT INTO SeasonTeamPlayers VALUES(2,?,?,3000,'',' ',x'00')").run(id, id - 6);
+  db.prepare("INSERT INTO SeasonTeamPlayers VALUES(3,12,0,3000,'',' ',x'00')").run();
   const store = new DraftGodStore(db, { now: () => Date.parse('2026-01-10T12:00:00Z') });
-  const a = store.workspaces.create(1, { key: 's1', name: 'Alpha' }, DRAFT_GOD_OWNER_ID);
-  const b = store.workspaces.create(1, { key: 's2', name: 'Beta' }, DRAFT_GOD_OWNER_ID);
-  store.workspaces.setMember(a.id, DRAFT_GOD_OWNER_ID, 1, 'editor');
-  store.workspaces.setMember(a.id, DRAFT_GOD_OWNER_ID, 2, 'viewer');
-  store.workspaces.setMember(b.id, DRAFT_GOD_OWNER_ID, 6, 'editor');
+  store.workspaces.provision('s1', true); store.workspaces.provision('s2', true);
+  const workspace = key => store.workspaces.list(DRAFT_GOD_OWNER_ID).find(w => w.teamKey === key);
+  const a = workspace('s1'), b = workspace('s2');
   const config = { seasonId: 1, ourTeam: 's1', opponentTeam: 's2', radiant: true, firstPick: true,
     asOf: '2026-01-03T00:00:00Z', format: DEFAULT_FORMAT,
     lineups: { our: [1,2,3,4,5].map(id => ({ id, role: id })), opponent: [6,7,8,9,10].map(id => ({ id, role: id - 5 })) } };
@@ -60,15 +63,20 @@ test('pick and ban phases persist, move without duplicates, and preserve legacy 
   } finally { f.db.close(); }
 });
 
-test('workspace plans and private legacy documents remain isolated; viewers cannot write or create alternatives', () => {
+test('workspace plans are shared with the whole roster and isolated from other teams; private documents stay owner-only', () => {
   const f = fixture(); try {
-    const plan = f.store.saveDraft(null, { workspaceId: f.a.id, name: 'Private plan', state: f.state }, 1);
-    assert.equal(f.store.getDraft(plan.id, 2).canEdit, false);
+    const plan = f.store.saveDraft(null, { workspaceId: f.a.id, name: 'Team plan', state: f.state }, 1);
+    assert.equal(f.store.getDraft(plan.id, 2).canEdit, true, 'Every roster player edits, not only the captain');
     assert.equal(f.store.listDrafts(6).length, 0);
     assert.throws(() => f.store.getDraft(plan.id, 6), { status: 404 });
-    assert.throws(() => f.store.saveDraft(plan.id, { name: 'Overwritten', state: f.state, revision: 1 }, 2), { status: 403 });
-    assert.throws(() => f.store.saveDraft(null, { workspaceId: f.a.id, name: 'Copy', state: f.state }, 2), { status: 403 });
-    assert.throws(() => f.store.deleteDraft(plan.id, 2), { status: 403 });
+    assert.throws(() => f.store.saveDraft(plan.id, { name: 'Overwritten', state: f.state, revision: 1 }, 6), { status: 404 });
+    f.store.saveDraft(plan.id, { name: 'Edited by player 2', state: f.state, revision: 1 }, 2);
+    f.store.saveDraft(null, { workspaceId: f.a.id, name: 'Copy', state: f.state }, 5);
+    assert.equal(f.store.listDrafts(3).length, 2);
+    assert.deepEqual(f.store.workspaces.members(f.a.id, 4).map(m => m.id).sort((x, y) => x - y), [1, 2, 3, 4, 5]);
+    assert.deepEqual(f.store.workspaces.members(f.b.id, 7).map(m => m.id).sort((x, y) => x - y), [6, 7, 8, 9, 10], 'Sign-up roster until a roster is finalized');
+    assert.equal(canUseDraftGod(f.db, steam(12)), false, 'Unprovisioned teams have no access');
+    f.store.deleteDraft(plan.id, 2);
     const legacy = f.store.saveDraft(null, { name: 'Legacy private', state: f.state });
     assert.equal(legacy.workspaceId, null);
     assert.throws(() => f.store.getDraft(legacy.id, 1), { status: 404 });
@@ -91,22 +99,65 @@ test('upgrading legacy drafts preserves their state and keeps them in the owner-
   } finally { f.db.close(); }
 });
 
-test('one designated editor, live revocation, immutable workspace scope and optimistic revisions protect plans', () => {
+test('access follows the roster, team revocation and the active season live; scope is immutable and revisions are optimistic', () => {
   const f = fixture(); try {
     const plan = f.store.saveDraft(null, { workspaceId: f.a.id, name: 'Original', state: f.state }, 1);
     assert.throws(() => f.store.saveDraft(plan.id, { workspaceId: f.b.id, name: 'Moved', state: f.state, revision: 1 }, DRAFT_GOD_OWNER_ID), { status: 400 });
     assert.throws(() => f.store.saveDraft(null, { workspaceId: f.b.id, name: 'Wrong team', state: f.state }, 6), { status: 400 });
-    f.store.workspaces.setMember(f.a.id, DRAFT_GOD_OWNER_ID, 2, 'editor');
-    assert.equal(f.store.workspaces.members(f.a.id, 2).filter(m => m.role === 'editor').length, 1);
-    assert.throws(() => f.store.saveDraft(plan.id, { name: 'Old editor', state: f.state, revision: 1 }, 1), { status: 403 });
     const next = structuredClone(f.state); next.plan.goals = 'Our private opening';
     f.store.saveDraft(plan.id, { name: 'Updated', state: next, revision: 1 }, 2);
-    assert.throws(() => f.store.saveDraft(plan.id, { name: 'Stale', state: f.state, revision: 1 }, 2), { status: 409 });
+    assert.throws(() => f.store.saveDraft(plan.id, { name: 'Stale', state: f.state, revision: 1 }, 1), { status: 409 });
     assert.equal(f.store.getDraft(plan.id, 1).state.plan.goals, 'Our private opening');
-    f.store.workspaces.setMember(f.a.id, DRAFT_GOD_OWNER_ID, 2, 'remove');
+    // Leaving the roster removes access at once; the captain keeps it even off the five.
+    f.db.prepare('DELETE FROM TeamRosterPlayers WHERE TeamSubmissionId=1 AND PlayerId IN (1,2)').run();
     assert.equal(canUseDraftGod(f.db, steam(2)), false);
     assert.throws(() => f.store.getDraft(plan.id, 2), { status: 404 });
+    assert.equal(canUseDraftGod(f.db, steam(1)), true);
+    // Revoking the team cuts everyone off but keeps the plans for the owner and for re-provisioning.
+    f.store.workspaces.provision('s1', false);
+    assert.equal(canUseDraftGod(f.db, steam(3)), false);
+    assert.equal(f.store.getDraft(plan.id, DRAFT_GOD_OWNER_ID).name, 'Updated');
+    assert.equal(f.store.workspaces.list(DRAFT_GOD_OWNER_ID).find(w => w.id === f.a.id).active, false);
+    f.store.workspaces.provision('s1', true);
+    assert.equal(f.store.getDraft(plan.id, 3).name, 'Updated');
+    // Access is only for the active season.
+    f.db.prepare("UPDATE LeagueSeasons SET Status='ended' WHERE SeasonId=1").run();
+    assert.equal(canUseDraftGod(f.db, steam(3)), false);
+    assert.equal(canUseDraftGod(f.db, steam(6)), false);
+    assert.deepEqual(f.store.workspaces.provisioning(), { season: null, teams: [] });
+    assert.throws(() => f.store.workspaces.provision('s1', true), { status: 409 });
   } finally { f.db.close(); }
+});
+
+test('site management provisions active-season teams; nobody else can change access', async () => {
+  const f = fixture(), app = express(); app.use(express.json());
+  app.use((req, res, next) => { const user = req.headers['x-user']; req.isAuthenticated = () => Boolean(user); req.user = user ? { id: user } : null; next(); });
+  app.use('/site-management', createSiteManagementRouter({ report: () => ({}), draftWorkspaces: f.store.workspaces }));
+  app.use('/draftgod', createDraftGodRouter(f.store));
+  const server = app.listen(0, '127.0.0.1'); await new Promise(r => server.once('listening', r));
+  const root = `http://127.0.0.1:${server.address().port}`;
+  const request = (path, actor, method = 'GET', body) => fetch(root + path, { method, headers: { 'x-user': steam(actor), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  try {
+    const listed = await (await request('/site-management/draft-lab/teams', DRAFT_GOD_OWNER_ID)).json();
+    assert.equal(listed.season.id, 1);
+    assert.deepEqual(listed.teams.map(t => [t.key, t.provisioned]), [['s1', true], ['s2', true], ['s3', false]]);
+    assert.deepEqual(listed.teams.find(t => t.key === 's3').players.map(p => p.id), [12, 13], 'Sign-up roster plus the captain');
+    assert.equal(canUseDraftGod(f.db, steam(13)), false);
+    const granted = await (await request('/site-management/draft-lab/teams/s3', DRAFT_GOD_OWNER_ID, 'PUT', { enabled: true })).json();
+    assert.equal(granted.teams.find(t => t.key === 's3').provisioned, true);
+    assert.equal(canUseDraftGod(f.db, steam(12)), true); assert.equal(canUseDraftGod(f.db, steam(13)), true);
+    assert.equal((await request('/site-management/draft-lab/teams/s9', DRAFT_GOD_OWNER_ID, 'PUT', { enabled: true })).status, 400);
+    assert.equal((await request('/site-management/draft-lab/teams/s3', DRAFT_GOD_OWNER_ID, 'PUT', { enabled: 'yes' })).status, 400);
+    // Players, captains included, cannot provision, revoke or invite.
+    assert.equal((await request('/site-management/draft-lab/teams', 1)).status, 403);
+    assert.equal((await request('/site-management/draft-lab/teams/s1', 1, 'PUT', { enabled: false })).status, 403);
+    assert.equal((await request('/draftgod/workspaces', 1, 'POST', { seasonId: 1, teamKey: 's3' })).status, 404);
+    assert.equal((await request(`/draftgod/workspaces/${f.a.id}/members`, 1, 'PUT', { playerId: 12, role: 'editor' })).status, 404);
+    assert.equal(canUseDraftGod(f.db, steam(1)), true);
+    const revoked = await request('/site-management/draft-lab/teams/s1', DRAFT_GOD_OWNER_ID, 'PUT', { enabled: false });
+    assert.equal(revoked.status, 200);
+    assert.equal((await request('/draftgod/workspaces', 1)).status, 403);
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)); f.db.close(); }
 });
 
 test('plan validation rejects unknown heroes, other-team pool edits and invalid annotations', () => {
@@ -159,7 +210,7 @@ test('captain pool annotations affect availability without fabricating performan
   } finally { f.db.close(); }
 });
 
-test('API checks current membership rather than cached flags; members cannot curate global models or grant access', async () => {
+test('API checks current roster access rather than cached flags; members cannot curate global models or grant access', async () => {
   const f = fixture(), app = express(); app.use(express.json());
   app.use((req, res, next) => { req.isAuthenticated = () => Boolean(req.headers['x-user']); req.user = { id: req.headers['x-user'] }; req.session = { canDraftGod: true, isAdmin: true }; next(); });
   app.use('/draftgod', createDraftGodRouter(f.store));
@@ -171,11 +222,12 @@ test('API checks current membership rather than cached flags; members cannot cur
     assert.equal(created.status, 200); const plan = await created.json();
     assert.equal((await request(`/drafts/${plan.id}`, 2)).status, 200);
     assert.equal((await request(`/drafts/${plan.id}`, 6)).status, 404);
-    assert.equal((await request('/workspaces', 3)).status, 403);
+    assert.equal((await request('/workspaces', 99)).status, 403);
     const catalog = await (await request(`?workspaceId=${f.b.id}`, 6)).json();
     assert.equal(catalog.ourTeam, 's2'); assert.equal(catalog.opponentTeam, 's1');
-    for (const path of ['/heroes/1', '/meta/7.40', `/workspaces/${f.a.id}/members`]) assert.equal((await request(path, 1, 'PUT', {})).status, 403);
-    assert.equal((await request(`/drafts/${plan.id}`, 2, 'DELETE')).status, 403);
+    for (const path of ['/heroes/1', '/meta/7.40']) assert.equal((await request(path, 1, 'PUT', {})).status, 403);
+    assert.equal((await request(`/workspaces/${f.a.id}/members`, 1, 'PUT', {})).status, 404);
+    assert.equal((await request(`/drafts/${plan.id}`, 6, 'DELETE')).status, 404);
     assert.equal((await request('/context', 1, 'POST', { workspaceId: f.b.id, config: f.state.config })).status, 404);
     const read = await request(`/drafts/${plan.id}`, 2); assert.equal(read.headers.get('cache-control'), 'private, no-store');
     f.store.context = () => ({ meta: { overrides: { 'test:0': { transfer: .5, note: 'Owner-only curation note' } } } });
