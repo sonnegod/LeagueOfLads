@@ -6,6 +6,12 @@
 .tiebreaker-all-qualifiers {margin-top:1.5rem;}
 .tiebreaker-all-qualifiers>summary {cursor:pointer;font-weight:650;color:#bfdbfe;}
 .tiebreaker-pool-tables>div {min-width:0;overflow:auto;}
+.tiebreaker-view a {color:var(--primary,#60a5fa);}
+.tiebreaker-view .leaderboard-standings a {color:var(--primary,#60a5fa);}
+.tiebreaker-view a:hover {color:#bfdbfe;text-decoration:underline;}
+.tiebreaker-standings-card {align-self:start;}
+.tiebreaker-qualification-key {margin:0;border:0;border-top:1px solid var(--border,#334155);border-radius:0;padding:10px 12px;gap:8px;}
+.tiebreaker-qualification-key li {flex:1 1 auto;gap:6px;font-size:.68rem;}
 @media (max-width: 767px) {
   .tiebreaker-pool-tables {grid-template-columns:minmax(0,1fr)!important;gap:12px!important;}
   .tiebreaker-view {

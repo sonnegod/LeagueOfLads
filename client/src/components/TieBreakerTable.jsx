@@ -1,6 +1,14 @@
 // src/components/tiebreakers/TieBreakerTable.jsx
 import React, { useEffect, useState } from "react";
 import { Link } from 'react-router-dom';
+import './CurrentLeaderboardTable.css';
+import '../styles/qualification.css';
+
+const qualificationKey = [
+  ['upper', 'UB', 'Upper bracket'],
+  ['lower', 'LB', 'Lower bracket'],
+  ['eliminated', 'ELIM', 'Eliminated'],
+];
 
 export default function TieBreakerTable({ teams, leagueId, recordedMatches=null }) {
   const [matches, setMatches] = useState([]);
@@ -33,6 +41,8 @@ export default function TieBreakerTable({ teams, leagueId, recordedMatches=null 
 
   if (loading&&recordedMatches===null) return <p>Loading tiebreaker data...</p>;
   if (!teams || teams.length === 0) return <p>No tiebreaker teams available.</p>;
+  const outcomes = new Set(teams.map(team => team.Qualification));
+  const legend = qualificationKey.filter(([kind]) => outcomes.has(kind));
 
   // ------------------------------------------------------
   // Build H2H map
@@ -54,38 +64,45 @@ export default function TieBreakerTable({ teams, leagueId, recordedMatches=null 
   return (
     <div className="tiebreaker-pool-tables" style={wrapper}>
       {/* LEFT SIDE — Standings */}
-      <div style={left}>
-        <h3 style={{ textAlign: "center", color: 'var(--text, #e6e6e6)' }}>Tiebreaker Standings</h3>
+      <section className="leaderboard-group-card tiebreaker-standings-card" aria-label="Tiebreaker standings">
 
-        <table style={tableStyle}>
+        <table className="leaderboard-standings">
           <thead>
             <tr>
-              <th style={{ ...headerTh, background: 'var(--surface, #121315)', color: 'var(--text, #e6e6e6)' }}>Team</th>
-              {teams[0]?.SeriesWins!=null&&<><th>Series W–L</th><th>Neustadtl</th></>}
+              <th scope="col">Team</th>
+              <th scope="col" title="Series wins">Wins</th>
+              <th scope="col" title="Series losses">Losses</th>
+              <th scope="col">Neustadtl</th>
             </tr>
           </thead>
 
           <tbody>
-            {teams.map((t) => (
-              <tr key={t.TeamId}>
-                <td style={{ ...td, color: 'var(--text, #e6e6e6)' }}><Link to={`/team/${t.TeamId}`} style={{ color: 'inherit' }}>{t.SeriesWins!=null?`${t.Rank}. `:''}{t.TeamName}</Link></td>
-                {t.SeriesWins!=null&&<><td style={td}>{t.SeriesWins}–{t.SeriesLosses}</td><td style={td}>{t.Neustadtl}</td></>}
+            {teams.map((t) => {
+              const kind = ['upper', 'lower', 'eliminated'].includes(t.Qualification) ? t.Qualification : null;
+              return <tr key={t.TeamId} className={kind ? `leaderboard-qualification-${kind} qualification-${kind}` : undefined}>
+                <th scope="row"><Link to={`/team/${t.TeamId}`}>{t.TeamName}</Link></th>
+                <td>{t.SeriesWins ?? '—'}</td><td>{t.SeriesLosses ?? '—'}</td><td>{t.Neustadtl ?? '—'}</td>
               </tr>
-            ))}
+            })}
           </tbody>
         </table>
-      </div>
+        {legend.length > 0 && <ul className="leaderboard-qualification-key tiebreaker-qualification-key" aria-label="Tiebreaker qualification color key">
+          {legend.map(([kind, label, description]) => <li key={kind} className={`qualification-${kind}`}>
+            <span className="leaderboard-qualification-swatch" aria-hidden="true" />
+            <abbr title={description}>{label}</abbr>
+          </li>)}
+        </ul>}
+      </section>
 
       {/* RIGHT SIDE — Matrix */}
       <div style={right}>
-        <h3 style={{ textAlign: "center", color: 'var(--text, #e6e6e6)' }}>Head-to-Head</h3>
 
-        <table style={tableStyle}>
+        <table className="leaderboard-h2h-table" style={tableStyle} aria-label="Tiebreaker head-to-head results">
           <thead>
             <tr>
-              <th style={{ ...thSmall, color: 'var(--text, #e6e6e6)' }}></th>
+              <th style={thSmall}></th>
               {teams.map((t) => (
-                <th key={t.TeamId} style={{ ...thSmall, color: 'var(--text, #e6e6e6)' }}>
+                <th key={t.TeamId} style={thSmall}>
                   {t.TeamName}
                 </th>
               ))}
@@ -95,14 +112,14 @@ export default function TieBreakerTable({ teams, leagueId, recordedMatches=null 
           <tbody>
             {teams.map((row) => (
               <tr key={row.TeamId}>
-                <th style={{ ...thSmall, color: 'var(--text, #e6e6e6)' }}>{row.TeamName}</th>
+                <th style={thSmall}>{row.TeamName}</th>
 
                 {teams.map((col) => {
                   if (row.TeamId === col.TeamId)
                     return (
                       <td
                         key={col.TeamId}
-                        style={{ ...tdSmall, background: "#222", color: 'var(--text, #e6e6e6)' }}
+                        className="leaderboard-h2h-diagonal" style={tdSmall}
                       >
                         —
                       </td>
@@ -111,17 +128,14 @@ export default function TieBreakerTable({ teams, leagueId, recordedMatches=null 
                   const key = `${row.TeamId}-${col.TeamId}`;
                   const result = h2hMap[key];
 
-                  let winsRow = result?.WinsA || 0;
-                  let winsCol = result?.WinsB || 0;
-
-                  // Color coding (dark-friendly)
-                  let bg = "#181818";
-                  if (winsRow === winsCol) bg = "#4b3b1f"; // darker orange
-                  else if (winsRow > winsCol) bg = "#123d1a"; // darker green
-                  else bg = "#3d1212"; // darker red
+                  const winsRow = result?.WinsA || 0;
+                  const winsCol = result?.WinsB || 0;
+                  const resultClass = winsRow > winsCol ? 'leaderboard-h2h-win'
+                    : winsRow < winsCol ? 'leaderboard-h2h-loss'
+                    : winsRow > 0 ? 'leaderboard-h2h-tie' : 'leaderboard-h2h-unplayed';
 
                   return (
-                    <td key={col.TeamId} style={{ ...tdSmall, background: bg, color: 'var(--text, #e6e6e6)' }}>
+                    <td key={col.TeamId} className={resultClass} style={tdSmall}>
                       {winsRow}–{winsCol}
                     </td>
                   );
@@ -144,7 +158,6 @@ const wrapper = {
   marginTop: "1rem",
 };
 
-const left = {};
 const right = {};
 
 const tableStyle = {
@@ -154,29 +167,17 @@ const tableStyle = {
 };
 
 const thSmall = {
-  border: "1px solid #ccc",
+  border: "1px solid var(--border, #334155)",
   padding: "6px",
   fontSize: "11px",      // ⭐ matches matrix header to name font size
   textAlign: "center",
   wordBreak: "keep-all",
+  whiteSpace: "normal",
 };
 
 const tdSmall = {
-  border: "1px solid #ccc",
+  border: "1px solid var(--border, #334155)",
   padding: "6px",
   fontSize: "11px",
-  textAlign: "center",
-};
-
-const headerTh = {
-  border: "1px solid #ccc",
-  padding: "8px",
-  textAlign: "center",
-  fontWeight: "bold",
-};
-
-const td = {
-  border: "1px solid #ccc",
-  padding: "8px",
   textAlign: "center",
 };

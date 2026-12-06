@@ -32,7 +32,7 @@ import { createLeagueGroupBoardRouter } from './leagueGroupBoardRoutes.js';
 import { createLeagueRulesRouter } from './leagueRulesRoutes.js';
 import { refreshQualificationSetup } from '../config/qualificationStore.js';
 import {createQualificationStageRouter} from './qualificationStageRoutes.js';
-import {readQualificationStage,readQualificationMatches,qualificationStageResponse} from '../config/tiebreakerStage.js';
+import {readQualificationStage,readQualificationMatches,readTiebreakerOverrides,qualificationStageResponse} from '../config/tiebreakerStage.js';
 import { createPlayerLoginRouter } from './playerLoginRoutes.js';
 import {InhouseStore} from '../inhouses/store.js';
 import {createInhouseRoutes} from './inhouseRoutes.js';
@@ -1385,7 +1385,7 @@ router.get('/tiebreakerInfo', async (req, res) => {
     if(saved) {
       const boundary=db.getLeagueStageBoundaries(leagueId)?.[0];
       const matches=boundary?readQualificationMatches(db.db,leagueId,boundary):[];
-      return res.json(qualificationStageResponse(saved,matches));
+      return res.json(qualificationStageResponse(saved,matches,readTiebreakerOverrides(db.db,leagueId)));
     }
     const groups = await db.getLeagueLeaderboard(leagueId);
 

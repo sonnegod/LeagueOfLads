@@ -8,24 +8,32 @@ async function request(url, options) {
   return data;
 }
 
-export default function GroupHeadToHeadEditor({ refreshKey, onResultsUpdated }) {
-  const [groups, setGroups] = useState([]);
+export default function GroupHeadToHeadEditor({ refreshKey, onResultsUpdated, tiebreakerPools = null }) {
+  const [groupChoices, setGroups] = useState([]);
   const [selectedGroup, setSelectedGroup] = useState('');
   const [matrix, setMatrix] = useState(null);
   const [drafts, setDrafts] = useState({});
   const [saving, setSaving] = useState(null);
   const [message, setMessage] = useState('');
 
-  const loadMatrix = useCallback(async (groupId) => {
-    if (!groupId) { setMatrix(null); setDrafts({}); return; }
-    const data = await request(`/api/admin/groupMatrix/${groupId}`);
-    setMatrix(data);
-    setDrafts(Object.fromEntries(data.pairs.map((pair) => [
+  const isTiebreaker = tiebreakerPools !== null;
+  const groups = isTiebreaker ? tiebreakerPools.map(pool => ({ GroupId: pool.poolId, GroupName: pool.name })) : groupChoices;
+  const selectedId = groups.some(group => String(group.GroupId) === selectedGroup) ? selectedGroup : String(groups[0]?.GroupId ?? '');
+  const installMatrix = useCallback(data => {
+    setMatrix(data || null);
+    setDrafts(Object.fromEntries((data?.pairs || []).map((pair) => [
       `${pair.TeamA}:${pair.TeamB}`, { winsA: String(pair.WinsA), winsB: String(pair.WinsB) },
     ])));
   }, []);
+  const loadMatrix = useCallback(async (groupId) => {
+    if (!groupId) { installMatrix(null); return; }
+    const data = tiebreakerPools !== null ? tiebreakerPools.find(pool => pool.poolId === groupId)
+      : await request(`/api/admin/groupMatrix/${groupId}`);
+    installMatrix(data);
+  }, [installMatrix, tiebreakerPools]);
 
   useEffect(() => {
+    if (isTiebreaker) return;
     let active = true;
     request('/api/admin/standingsGroups').then((data) => {
       if (!active) return;
@@ -35,13 +43,13 @@ export default function GroupHeadToHeadEditor({ refreshKey, onResultsUpdated }) 
         ? current : String(available[0]?.GroupId ?? ''));
     }).catch((err) => { if (active) setMessage(err.message); });
     return () => { active = false; };
-  }, [refreshKey]);
+  }, [refreshKey, isTiebreaker]);
 
   useEffect(() => {
     let active = true;
-    loadMatrix(selectedGroup).catch((err) => { if (active) setMessage(err.message); });
+    loadMatrix(selectedId).catch((err) => { if (active) setMessage(err.message); });
     return () => { active = false; };
-  }, [loadMatrix, selectedGroup, refreshKey]);
+  }, [loadMatrix, selectedId, refreshKey]);
 
   const edit = (key, field, value) => {
     setDrafts((current) => ({ ...current, [key]: { ...current[key], [field]: value } }));
@@ -60,12 +68,13 @@ export default function GroupHeadToHeadEditor({ refreshKey, onResultsUpdated }) 
     setSaving(key);
     setMessage('');
     try {
-      await request('/api/admin/groupResult', {
+      const result = await request(isTiebreaker ? '/api/admin/tiebreakerResult' : '/api/admin/groupResult', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ groupId: Number(selectedGroup), teamA: pair.TeamA, teamB: pair.TeamB,
+        body: JSON.stringify({ ...(isTiebreaker ? { poolId: selectedId, leagueId: matrix.leagueId } : { groupId: Number(selectedId) }), teamA: pair.TeamA, teamB: pair.TeamB,
           winsA, winsB, clear }),
       });
-      await loadMatrix(selectedGroup);
+      if (isTiebreaker) installMatrix(result.matrix);
+      else await loadMatrix(selectedId);
       setMessage(clear ? 'Recorded game score restored.' : 'Head-to-head score saved.');
       onResultsUpdated?.();
     } catch (err) { setMessage(err.message); }
@@ -76,13 +85,13 @@ export default function GroupHeadToHeadEditor({ refreshKey, onResultsUpdated }) 
 
   return <section className="admin-teams-widget admin-matrix-widget">
     <div className="admin-teams-matrix-heading">
-      <div><h2>Group head-to-head</h2><p>Each editable score is row team wins – column team wins. Saving updates records and Neustadtl.</p></div>
-      <select aria-label="Matrix group" value={selectedGroup} onChange={(event) => setSelectedGroup(event.target.value)}>
+      <div><h2>{isTiebreaker ? 'Tiebreaker head-to-head' : 'Group head-to-head'}</h2><p>Each editable score is row team wins – column team wins. {isTiebreaker ? `BO${matrix?.bestOf || 1} · Saving updates pool standings, Neustadtl and qualification.` : 'Saving updates records and Neustadtl.'}</p></div>
+      <select aria-label={isTiebreaker ? 'Matrix tiebreaker pool' : 'Matrix group'} disabled={saving !== null} value={selectedId} onChange={(event) => setSelectedGroup(event.target.value)}>
         {groups.map((group) => <option key={group.GroupId} value={group.GroupId}>{group.GroupName}</option>)}
       </select>
     </div>
     {message && <p role="status" className="admin-teams-message">{message}</p>}
-    {!groups.length && <p>Create a group to view its matrix.</p>}
+    {!groups.length && <p>{isTiebreaker ? 'No active tiebreaker pools.' : 'Create a group to view its matrix.'}</p>}
     {matrix && <div className="admin-teams-scroll"><table className="admin-teams-matrix">
       <thead><tr><th>Team</th>{matrix.teams.map((team) => {
         const record = matrix.standings.find((row) => row.TeamId === team.TeamId);
@@ -102,10 +111,10 @@ export default function GroupHeadToHeadEditor({ refreshKey, onResultsUpdated }) 
           const rowField=rowIsA?'winsA':'winsB',columnField=rowIsA?'winsB':'winsA';
           const changed = Number(draft.winsA) !== pair.WinsA || Number(draft.winsB) !== pair.WinsB;
           return <td key={column.TeamId}><div className="admin-teams-score">
-            <input type="number" min="0" step="1" aria-label={`${row.TeamName} wins against ${column.TeamName}`}
+            <input type="number" min="0" step="1" max={isTiebreaker ? (matrix.bestOf + 1) / 2 : undefined} aria-label={`${row.TeamName} wins against ${column.TeamName}`}
               value={draft[rowField]} onChange={(event) => edit(key, rowField, event.target.value)} />
             <span>–</span>
-            <input type="number" min="0" step="1" aria-label={`${column.TeamName} wins against ${row.TeamName}`}
+            <input type="number" min="0" step="1" max={isTiebreaker ? (matrix.bestOf + 1) / 2 : undefined} aria-label={`${column.TeamName} wins against ${row.TeamName}`}
               value={draft[columnField]} onChange={(event) => edit(key, columnField, event.target.value)} />
           </div><div className="admin-teams-score-actions">
             <button type="button" disabled={!changed || saving !== null} onClick={() => save(pair)}>Save</button>

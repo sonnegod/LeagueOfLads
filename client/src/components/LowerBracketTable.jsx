@@ -27,7 +27,7 @@ export default function LowerBracketTable({ teams }) {
           <tbody>
             {col1.map((t) => (
               <tr key={t.TeamId}>
-                <td style={{ ...td, color: 'var(--text, #e6e6e6)' }}><Link to={`/team/${t.TeamId}`} style={{ color: 'inherit' }}>{t.TeamName}</Link></td>
+                <td style={{ ...td, color: 'var(--text, #e6e6e6)' }}><Link to={`/team/${t.TeamId}`}>{t.TeamName}</Link></td>
               </tr>
             ))}
           </tbody>
@@ -38,7 +38,7 @@ export default function LowerBracketTable({ teams }) {
           <tbody>
             {col2.map((t) => (
               <tr key={t.TeamId}>
-                <td style={{ ...td, color: 'var(--text, #e6e6e6)' }}><Link to={`/team/${t.TeamId}`} style={{ color: 'inherit' }}>{t.TeamName}</Link></td>
+                <td style={{ ...td, color: 'var(--text, #e6e6e6)' }}><Link to={`/team/${t.TeamId}`}>{t.TeamName}</Link></td>
               </tr>
             ))}
           </tbody>

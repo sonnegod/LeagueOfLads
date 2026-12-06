@@ -99,6 +99,12 @@ CREATE TABLE LeagueRules (
         );
 
 -- table: LeagueQualificationStages
+CREATE TABLE IF NOT EXISTS TiebreakerResultOverrides (
+  LeagueId INTEGER NOT NULL, PoolId TEXT NOT NULL, TeamA INTEGER NOT NULL, TeamB INTEGER NOT NULL,
+  WinsA INTEGER NOT NULL CHECK(WinsA>=0), WinsB INTEGER NOT NULL CHECK(WinsB>=0), UpdatedAtUtc TEXT NOT NULL,
+  PRIMARY KEY(LeagueId,PoolId,TeamA,TeamB), CHECK(TeamA<TeamB)
+);
+
 CREATE TABLE LeagueQualificationStages (
     LeagueId INTEGER PRIMARY KEY,
     SnapshotJson TEXT NOT NULL,

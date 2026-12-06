@@ -1,5 +1,5 @@
 import express from 'express';
-import {createQualificationSnapshot,readQualificationStage,readQualificationMatches,startQualificationStage,qualificationPreview,finalizeQualificationStage} from '../config/tiebreakerStage.js';
+import {createQualificationSnapshot,readQualificationStage,readQualificationMatches,readTiebreakerOverrides,startQualificationStage,qualificationPreview,finalizeQualificationStage} from '../config/tiebreakerStage.js';
 
 // Mounted behind the existing admin authentication and refresh middleware.
 // Legacy seasons keep their existing stage controls.
@@ -16,6 +16,14 @@ export function createQualificationStageRouter({db,getActiveLeague,getRules,getG
     return {leagueId:league.LeagueId,saved,snapshot,boundary};
   }
   const matches=({leagueId,boundary})=>readQualificationMatches(db,leagueId,boundary);
+  const editable=state=>!!state.saved&&!state.saved.results&&state.boundary?.GroupEndMatchId!=null
+    &&state.boundary?.TieBreakerEndMatchId==null&&state.snapshot?.pools.length>0;
+  const matrices=state=>qualificationPreview(state.snapshot,matches(state),{},readTiebreakerOverrides(db,state.leagueId)).pools.map(pool=>({
+    poolId:pool.id,name:pool.name,leagueId:state.leagueId,bestOf:pool.bestOf,teams:pool.teams,
+    standings:pool.teams.map(team=>({TeamId:team.TeamId,Wins:team.SeriesWins,Losses:team.SeriesLosses,Score:team.Neustadtl})),
+    pairs:pool.headToHead.map(pair=>pair.TeamA<pair.TeamB?pair:{TeamA:pair.TeamB,TeamB:pair.TeamA,
+      WinsA:pair.WinsB,WinsB:pair.WinsA,ActualWinsA:pair.ActualWinsB,ActualWinsB:pair.ActualWinsA,Overridden:pair.Overridden}),
+  }));
   const route=handler=>(req,res,next)=>{
     try {handler(req,res,next);}catch(error){res.status(error.status||500).json({success:false,error:error.status?error.message:'Unable to update the tiebreaker stage'});}
   };
@@ -31,7 +39,39 @@ export function createQualificationStageRouter({db,getActiveLeague,getRules,getG
     res.set('Cache-Control','private, no-store');
     if(!state.snapshot?.pools.length)return res.json({enabled:false,ready:true});
     if(!state.boundary?.GroupEndMatchId)fail('Start tiebreakers before reviewing their results.');
-    res.json({...qualificationPreview(state.snapshot,matches(state)),finalized:!!state.saved?.results});
+    res.json({...qualificationPreview(state.snapshot,matches(state),{},readTiebreakerOverrides(db,state.leagueId)),finalized:!!state.saved?.results});
+  }));
+  router.get('/tiebreakerMatrices',route((req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    if(!getActiveLeague())return res.json({enabled:false,pools:[]});
+    const state=context(req),enabled=editable(state);
+    res.json({enabled,leagueId:state.leagueId,pools:enabled?matrices(state):[]});
+  }));
+  router.post('/tiebreakerResult',route((req,res)=>{
+    const result=db.transaction(()=>{
+      const state=context(req);
+      if(!editable(state))fail('Tiebreaker results can only be edited during the active tiebreaker stage.');
+      const {poolId,teamA,teamB,winsA,winsB,clear=false}=req.body||{};
+      const pool=state.snapshot.pools.find(pool=>pool.id===poolId);
+      if(!pool)fail('Tiebreaker pool not found.');
+      const members=new Set(pool.teams.map(team=>team.TeamId));
+      if(![teamA,teamB].every(id=>Number.isSafeInteger(id)&&id>0&&members.has(id))||teamA===teamB)
+        fail('Both teams must be different entrants in this tiebreaker pool.');
+      if(typeof clear!=='boolean')fail('Invalid reset option.');
+      const target=(pool.bestOf+1)/2;
+      if(!clear&&(![winsA,winsB].every(score=>Number.isSafeInteger(score)&&score>=0&&score<=target)
+        ||winsA+winsB>pool.bestOf))fail(`Enter a valid BO${pool.bestOf} score.`);
+      const low=Math.min(teamA,teamB),high=Math.max(teamA,teamB);
+      if(clear)db.prepare('DELETE FROM TiebreakerResultOverrides WHERE LeagueId=? AND PoolId=? AND TeamA=? AND TeamB=?')
+        .run(state.leagueId,poolId,low,high);
+      else db.prepare(`INSERT INTO TiebreakerResultOverrides(LeagueId,PoolId,TeamA,TeamB,WinsA,WinsB,UpdatedAtUtc)
+        VALUES(?,?,?,?,?,?,?) ON CONFLICT(LeagueId,PoolId,TeamA,TeamB) DO UPDATE SET
+        WinsA=excluded.WinsA,WinsB=excluded.WinsB,UpdatedAtUtc=excluded.UpdatedAtUtc`)
+        .run(state.leagueId,poolId,low,high,teamA===low?winsA:winsB,teamA===low?winsB:winsA,new Date().toISOString());
+      audit('Tiebreaker Result Edit',`League ${state.leagueId}, pool ${poolId}: ${low} vs ${high} ${clear?'restored from games':`${teamA}:${winsA}, ${teamB}:${winsB}`}`);
+      return {success:true,matrix:matrices(state).find(matrix=>matrix.poolId===poolId)};
+    })();
+    res.json(result);
   }));
   router.post('/activateTiebreakers',route((req,res,next)=>{
     if(!context(req).snapshot?.pools.length)return next();

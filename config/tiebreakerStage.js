@@ -9,7 +9,16 @@ export function ensureTiebreakerStageSchema(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS LeagueQualificationStages (
     LeagueId INTEGER PRIMARY KEY, SnapshotJson TEXT NOT NULL, ResultsJson TEXT,
     StartedAtUtc TEXT NOT NULL, FinalizedAtUtc TEXT
+  );
+  CREATE TABLE IF NOT EXISTS TiebreakerResultOverrides (
+    LeagueId INTEGER NOT NULL, PoolId TEXT NOT NULL, TeamA INTEGER NOT NULL, TeamB INTEGER NOT NULL,
+    WinsA INTEGER NOT NULL CHECK(WinsA>=0), WinsB INTEGER NOT NULL CHECK(WinsB>=0), UpdatedAtUtc TEXT NOT NULL,
+    PRIMARY KEY(LeagueId,PoolId,TeamA,TeamB), CHECK(TeamA<TeamB)
   )`);
+}
+
+export function readTiebreakerOverrides(db,leagueId) {
+  return db.prepare('SELECT PoolId,TeamA,TeamB,WinsA,WinsB FROM TiebreakerResultOverrides WHERE LeagueId=? ORDER BY PoolId,TeamA,TeamB').all(leagueId);
 }
 
 export function createQualificationSnapshot(groups,rawRules) {
@@ -48,7 +57,7 @@ export function startQualificationStage(db,leagueId,snapshot,now=new Date()) {
 
 // One round-robin encounter per pair; series wins then Neustadtl decide pool order.
 // Remaining equal scores need an explicit admin order if a qualification cutoff splits them.
-export function rankQualificationPools(snapshot,matches,orders={}) {
+export function rankQualificationPools(snapshot,matches,orders={},overrides=[]) {
   if(!orders||Array.isArray(orders)||typeof orders!=='object')fail('Provide valid tiebreaker finishing orders.');
   for(const id of Object.keys(orders))if(!snapshot.pools.some(pool=>pool.id===id))fail('Unknown tiebreaker pool in the finishing order.');
   return snapshot.pools.map(pool=>{
@@ -58,14 +67,19 @@ export function rankQualificationPools(snapshot,matches,orders={}) {
     for(let a=0;a<teams.length;a++)for(let b=a+1;b<teams.length;b++) {
       const first=teams[a],second=teams[b],pair=games.filter(game=>game.TeamA!==game.TeamB&&
         (game.TeamA===first.TeamId&&game.TeamB===second.TeamId||game.TeamB===first.TeamId&&game.TeamA===second.TeamId));
-      const firstWins=pair.filter(game=>game.WinnerId===first.TeamId).length,secondWins=pair.filter(game=>game.WinnerId===second.TeamId).length;
-      headToHead.push({TeamA:first.TeamId,TeamB:second.TeamId,WinsA:firstWins,WinsB:secondWins});
+      const actualFirst=pair.filter(game=>game.WinnerId===first.TeamId).length,actualSecond=pair.filter(game=>game.WinnerId===second.TeamId).length;
+      const override=overrides.find(row=>row.PoolId===pool.id&&
+        (row.TeamA===first.TeamId&&row.TeamB===second.TeamId||row.TeamA===second.TeamId&&row.TeamB===first.TeamId));
+      const firstWins=override?(override.TeamA===first.TeamId?override.WinsA:override.WinsB):actualFirst;
+      const secondWins=override?(override.TeamA===first.TeamId?override.WinsB:override.WinsA):actualSecond;
+      headToHead.push({TeamA:first.TeamId,TeamB:second.TeamId,WinsA:firstWins,WinsB:secondWins,
+        ActualWinsA:actualFirst,ActualWinsB:actualSecond,Overridden:!!override});
       first.GameWins+=firstWins;first.GameLosses+=secondWins;second.GameWins+=secondWins;second.GameLosses+=firstWins;
       const target=(pool.bestOf+1)/2;
-      const finished=pair.length<=pool.bestOf&&pair.length===firstWins+secondWins&&
+      const finished=(override?firstWins+secondWins<=pool.bestOf:pair.length<=pool.bestOf&&pair.length===firstWins+secondWins)&&
         (firstWins===target&&secondWins<target||secondWins===target&&firstWins<target);
       if(!finished) {
-        problems.push(`${first.TeamName} vs ${second.TeamName}: ${pair.length>pool.bestOf?'too many recorded games; check the results':`BO${pool.bestOf} result is incomplete`}.`);
+        problems.push(`${first.TeamName} vs ${second.TeamName}: ${!override&&pair.length>pool.bestOf?'too many recorded games; check the results':`BO${pool.bestOf} result is incomplete`}.`);
         continue;
       }
       completedPairs++;
@@ -98,16 +112,16 @@ export function rankQualificationPools(snapshot,matches,orders={}) {
   });
 }
 
-export function qualificationPreview(snapshot,matches,orders={}) {
-  const pools=rankQualificationPools(snapshot,matches,orders);
-  return {enabled:true,pools,ready:pools.every(pool=>pool.complete),revision:signature({snapshot,matches})};
+export function qualificationPreview(snapshot,matches,orders={},overrides=[]) {
+  const pools=rankQualificationPools(snapshot,matches,orders,overrides);
+  return {enabled:true,pools,ready:pools.every(pool=>pool.complete),revision:signature(overrides.length?{snapshot,matches,overrides}:{snapshot,matches})};
 }
 
 // Called inside the same transaction that closes the tiebreaker stage.
 export function finalizeQualificationStage(db,leagueId,snapshot,matches,{revision,orders={}}={},now=new Date()) {
   const previous=readQualificationStage(db,leagueId);
   if(previous?.results)fail('Tiebreaker results have already been finalized.');
-  const preview=qualificationPreview(snapshot,matches,orders);
+  const preview=qualificationPreview(snapshot,matches,orders,readTiebreakerOverrides(db,leagueId));
   if(revision!==preview.revision)fail('Tiebreaker results changed. Reload the results before starting playoffs.');
   const pending=preview.pools.find(pool=>!pool.complete);
   if(pending)fail(`${pending.name}: ${pending.problems[0]||'confirm the order of tied qualifiers before starting playoffs.'}`);
@@ -124,8 +138,8 @@ export function finalizeQualificationStage(db,leagueId,snapshot,matches,{revisio
   return results;
 }
 
-export function qualificationStageResponse(stage,matches=[]) {
-  const {snapshot,results}=stage,pools=results?.pools||rankQualificationPools(snapshot,matches);
+export function qualificationStageResponse(stage,matches=[],overrides=[]) {
+  const {snapshot,results}=stage,pools=results?.pools||rankQualificationPools(snapshot,matches,{},overrides);
   const teams=results?.teams||snapshot.teams;
   return {success:true,tiebreakerPools:pools,tiebreakerTeams:pools.flatMap(pool=>pool.teams),
     upperBracketTeams:teams.filter(team=>team.Qualification==='upper'),lowerBracketTeams:teams.filter(team=>team.Qualification==='lower'),

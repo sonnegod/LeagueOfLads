@@ -6,6 +6,7 @@
   color: var(--text, #e6e6e6);
   min-width: 0;
 }
+.result-changes-editor { display: grid; gap: 14px; min-width: 0; }
 
 .admin-teams-widget h2,
 .admin-teams-widget h3 { margin: 0 0 8px; }
@@ -47,7 +48,9 @@
 .admin-teams-actions { min-width: 130px; }
 .admin-teams-actions button + button { margin-left: 5px; }
 .admin-teams-matches { max-width: 220px; overflow-wrap: anywhere; margin-top: 8px; font-size: 12px; }
-.admin-teams-matrix-heading { display: flex; justify-content: space-between; gap: 16px; align-items: start; }
+.admin-teams-matrix-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; align-items: start; }
+.admin-teams-matrix-heading > div { flex: 1 1 260px; min-width: 0; }
+.admin-teams-matrix-heading select { max-width: 100%; }
 .admin-teams-matrix th { min-width: 90px; }
 .admin-teams-matrix td { min-width: 125px; }
 .admin-teams-score { display: flex; align-items: center; justify-content: center; gap: 4px; }

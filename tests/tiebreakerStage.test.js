@@ -4,7 +4,7 @@ import Database from 'better-sqlite3';
 import express from 'express';
 import {ensureQualificationSchema,saveQualificationRules} from '../config/qualificationStore.js';
 import {createQualificationSnapshot,startQualificationStage,readQualificationStage,qualificationPreview,
-  finalizeQualificationStage,qualificationStageResponse} from '../config/tiebreakerStage.js';
+  finalizeQualificationStage,qualificationStageResponse,readQualificationMatches,readTiebreakerOverrides} from '../config/tiebreakerStage.js';
 import {createQualificationStageRouter} from '../routes/qualificationStageRoutes.js';
 import {generatePlayoffBracket} from '../client/src/utils/playoffBracket.js';
 
@@ -208,4 +208,76 @@ test('legacy seasons keep their existing stage endpoints without creating qualif
     assert.equal((await(await fetch(`${base}/tiebreakerResults`)).json()).enabled,false);
     assert.equal(readQualificationStage(f.db,100),null);
   }finally{if(server)await new Promise(done=>server.close(done));f.db.close();}
+});
+
+test('result editor gates tiebreaker pools by stage and saves isolated audited scores through public results and final seeding',async()=>{
+  const f=fixture();let server,auditFails=false;
+  try {
+    f.insert([{MatchId:900,TeamA:101,TeamB:102,WinnerId:101}]);
+    const app=express();app.use(express.json());app.use((req,res,next)=>req.headers['x-admin']==='1'?next():res.sendStatus(403));
+    app.use(createQualificationStageRouter({db:f.db,getActiveLeague:()=>({LeagueId:100}),getRules:f.rules,getGroups:()=>f.groups,
+      getLastMatch:()=>f.db.prepare('SELECT MAX(MatchId) MatchId FROM MatchLeague WHERE LeagueId=100').get(),
+      audit:()=>{if(auditFails)throw Error('Audit failed');}}));
+    server=app.listen(0,'127.0.0.1');await new Promise(done=>server.once('listening',done));
+    const base=`http://127.0.0.1:${server.address().port}`,headers={'x-admin':'1','Content-Type':'application/json'};
+    const get=async path=>{const response=await fetch(`${base}/${path}`,{headers});assert.equal(response.status,200);return response.json();};
+    const post=(path,body={})=>fetch(`${base}/${path}`,{method:'POST',headers,body:JSON.stringify(body)});
+    const edit={leagueId:100,poolId:'upper',teamA:202,teamB:102,winsA:1,winsB:0};
+    assert.equal((await fetch(`${base}/tiebreakerMatrices`)).status,403);
+    assert.equal((await fetch(`${base}/tiebreakerResult`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(edit)})).status,403);
+    assert.equal((await get('tiebreakerMatrices')).enabled,false);
+    assert.equal((await post('tiebreakerResult',edit)).status,409);
+    assert.equal((await post('activateTiebreakers')).status,200);
+    f.insert(f.games());
+    const source=f.db.prepare('SELECT * FROM MatchTeam ORDER BY MatchId').all();
+    let catalog=await get('tiebreakerMatrices');assert.equal(catalog.enabled,true);assert.equal(catalog.pools.length,2);
+    const lowerBefore=catalog.pools.find(pool=>pool.poolId==='lower');
+    const stale=await get('tiebreakerResults');
+    for(const body of [{...edit,leagueId:200},{...edit,poolId:'missing'},{...edit,teamB:104},{...edit,teamB:202},
+      {...edit,winsA:2},{...edit,winsB:1},{...edit,winsA:-1},{...edit,winsA:'1'},{...edit,clear:'true'}])
+      assert.equal((await post('tiebreakerResult',body)).status,409);
+    assert.equal(readTiebreakerOverrides(f.db,100).length,0);
+    auditFails=true;assert.equal((await post('tiebreakerResult',edit)).status,500);
+    assert.equal(readTiebreakerOverrides(f.db,100).length,0,'Audit failure rolls back the score');auditFails=false;
+    let response=await post('tiebreakerResult',edit);assert.equal(response.status,200);
+    let matrix=(await response.json()).matrix;
+    let pair=matrix.pairs.find(pair=>pair.TeamA===102&&pair.TeamB===202);
+    assert.deepEqual([pair.WinsA,pair.WinsB,pair.ActualWinsA,pair.ActualWinsB,pair.Overridden],[0,1,1,0,true]);
+    assert.equal((await post('tiebreakerResult',{...edit,teamA:302,teamB:102})).status,200);
+    assert.equal((await post('tiebreakerResult',{...edit,teamA:302,teamB:202})).status,200);
+    catalog=await get('tiebreakerMatrices');
+    assert.deepEqual(catalog.pools.find(pool=>pool.poolId==='lower'),lowerBefore,'Other pools are unchanged');
+    assert.deepEqual(catalog.pools[0].teams.map(team=>[team.TeamId,team.SeriesWins,team.Qualification]),[[302,2,'upper'],[202,1,'upper'],[102,0,'lower']]);
+    const stage=readQualificationStage(f.db,100),boundary=f.db.prepare('SELECT * FROM LeagueStageBoundaries WHERE LeagueId=100').get();
+    const publicData=qualificationStageResponse(stage,readQualificationMatches(f.db,100,boundary),readTiebreakerOverrides(f.db,100));
+    assert.deepEqual(publicData.tiebreakerPools[0].teams,catalog.pools[0].teams,'Public standings use the edited results');
+    response=await post('tiebreakerResult',{...edit,clear:true});matrix=(await response.json()).matrix;
+    pair=matrix.pairs.find(pair=>pair.TeamA===102&&pair.TeamB===202);
+    assert.deepEqual([pair.WinsA,pair.WinsB,pair.Overridden],[1,0,false],'Use games removes the manual score');
+    assert.equal((await post('tiebreakerResult',edit)).status,200);
+    assert.equal((await post('activatePlayoffs',{qualificationRevision:stale.revision})).status,409,'Old result reviews cannot finalize new scores');
+    const review=await get('tiebreakerResults');assert.equal(review.ready,true);
+    assert.equal((await post('activatePlayoffs',{qualificationRevision:review.revision})).status,200);
+    assert.equal(f.db.prepare('SELECT Bracket FROM PlayoffSeeding WHERE LeagueId=100 AND TeamId=102').get().Bracket,'lower');
+    assert.equal((await get('tiebreakerMatrices')).enabled,false);
+    assert.equal((await post('tiebreakerResult',edit)).status,409,'Finalized tiebreakers cannot be edited');
+    assert.deepEqual(f.db.prepare('SELECT * FROM MatchTeam ORDER BY MatchId').all(),source,'Manual scores never invent or alter match records');
+    assert.equal(f.db.prepare('SELECT TeamId FROM PlayoffSeeding WHERE LeagueId=200').get().TeamId,999);
+  }finally{if(server){server.closeAllConnections();await new Promise(done=>server.close(done));}f.db.close();}
+});
+
+test('manual scores remain authoritative when game data arrives and survive storage without double counting',()=>{
+  const f=fixture();try{
+    startQualificationStage(f.db,100,f.snapshot);
+    f.db.prepare('INSERT INTO TiebreakerResultOverrides VALUES(100,\'upper\',102,202,0,1,\'now\')').run();
+    const games=f.games(),overrides=readTiebreakerOverrides(f.db,100);
+    let preview=qualificationPreview(f.snapshot,[],{},overrides);
+    assert.equal(preview.pools[0].headToHead[0].WinsB,1);
+    preview=qualificationPreview(f.snapshot,games,{},overrides);
+    const pair=preview.pools[0].headToHead[0];
+    assert.deepEqual([pair.WinsA,pair.WinsB,pair.ActualWinsA,pair.ActualWinsB],[0,1,1,0]);
+    const restored=new Database(f.db.serialize());try{
+      assert.deepEqual(readTiebreakerOverrides(restored,100),overrides);
+    }finally{restored.close();}
+  }finally{f.db.close();}
 });

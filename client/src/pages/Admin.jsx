@@ -4,7 +4,7 @@ import { Navigate } from 'react-router-dom';
 import MatchEditorPanel from "../components/MatchEditorPanel";
 import MatchTeamIdReplacementCard from "../components/MatchTeamIdReplacementCard";
 import LeagueSetupTable from "../components/LeagueSetupTable";
-import GroupHeadToHeadEditor from "../components/GroupHeadToHeadEditor";
+import ResultChangesEditor from "../components/ResultChangesEditor";
 import PlayoffBracketEditor from "../components/PlayoffBracketEditor";
 import SeasonAdminPanel from "../components/SeasonAdminPanel";
 import LeagueEndPanel from "../components/LeagueEndPanel";
@@ -140,7 +140,7 @@ export default function AdminPage() {
             </div>}
             {seasonStatus==='active'&&<><div id="admin-result-changes-panel" role="tabpanel" aria-labelledby="admin-result-changes-tab"
               hidden={activeEditorTab !== "results"} style={activeEditorTab === "results" ? pageContainer : hiddenPanelStyle}>
-              <GroupHeadToHeadEditor refreshKey={refreshKey} onResultsUpdated={triggerRefresh} />
+              <ResultChangesEditor refreshKey={refreshKey} onResultsUpdated={triggerRefresh} />
             </div>
             <div id="admin-match-changes-panel" role="tabpanel" aria-labelledby="admin-match-changes-tab"
               hidden={activeEditorTab !== "matches"} style={activeEditorTab === "matches" ? pageContainer : hiddenPanelStyle}>

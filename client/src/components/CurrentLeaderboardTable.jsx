@@ -250,7 +250,6 @@ export default function CurrentLeagueSeries({ leagueId }) {
             >
               <div className="leaderboard-group-heading">
                 <div>
-                  <span className="leaderboard-group-eyebrow">Group standings</span>
                   <h3>{group.GroupName || `Group ${group.GroupId}`}</h3>
                 </div>
                 <div className="leaderboard-heading-actions">
