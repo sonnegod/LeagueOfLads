@@ -707,15 +707,28 @@ The worker runs in a separate process, computes simulations outside the SQLite
 publication transaction, and holds a single-worker lease. It does not simulate
 prices in ordinary website requests.
 
-Existing `discordRun.sh` now uses the new parser and refreshes after changed
-fixtures; `closeBets.sh` locks v2 markets. Retired initializer/settlement/player
-entrypoints forward to the new worker and no longer mutate legacy tables.
-Verify the server's existing cron entries (`crontab -l`); deployment does not
-install cron or enable Discord credentials. Recommended initial cadence: Discord
-every two minutes, locking every minute, plus existing nightly ingestion.
-For the Discord entry, use `*/2 * * * * /bin/bash /root/LeagueOfLads/discordRun.sh`.
-An existing `0 * * * *` entry only checks on the hour; replace that entry rather
-than adding a second one. Restarting the website does not change the cadence.
+Discord scheduling posts are read by the long-running `discord-schedule-worker`
+PM2 process (`discordbot/scheduleWorker.js`). It logs in once, polls every two
+minutes (`DISCORD_POLL_INTERVAL_MS`, minimum 30 seconds), and polls again five
+seconds after a post is created, edited or deleted in the scheduling channel.
+After each poll it starts a pending betting refresh, one at a time. If the last
+refresh did not finish (for example it was killed for memory), it waits
+30 minutes before relaunching it. Register it once, then remove the old
+`discordRun.sh` cron entry:
+
+```bash
+cd /root/LeagueOfLads
+pm2 start discordbot/scheduleWorker.js --name discord-schedule-worker --cwd /root/LeagueOfLads --kill-timeout 15000 --exp-backoff-restart-delay 10000
+pm2 save
+crontab -e   # delete the discordRun.sh line
+```
+
+Deploys restart it like the other PM2 processes when its code changes.
+`discordRun.sh` (one poll, then exit) remains for manual runs; it skips if a
+previous run is still going. `closeBets.sh` locks v2 markets. Retired
+initializer/settlement/player entrypoints forward to the new worker and no
+longer mutate legacy tables. Deployment does not install cron or enable Discord
+credentials; check `crontab -l` for locking plus the existing nightly ingestion.
 Acceptance also checks kickoff/live/actual-series signals synchronously, so a
 missed locking cron cannot accept bets after a known kickoff.
 

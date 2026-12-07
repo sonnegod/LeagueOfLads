@@ -194,6 +194,31 @@ test('real worker migrates older refresh state, preserves a failed pending revis
   }finally{league?.close();f.close();if(dirname(resolve(scratch))!==resolve(tmpdir()))throw Error('Unexpected cleanup target');rmSync(scratch,{recursive:true,force:true});}
 });
 
+test('pending-only launches never request a new revision, so busy backstop launches cannot chain full refreshes',async()=>{
+  const f=engineFixture(),scratch=mkdtempSync(join(tmpdir(),'lads-worker-pending-'));let league,betting;
+  try {
+    seedSource(f);
+    const paths={league:join(scratch,'LadsData.db'),analytics:join(scratch,'Analytics.db'),betting:join(scratch,'Betting.db')};
+    await f.league.backup(paths.league);await f.analytics.backup(paths.analytics);await f.betting.backup(paths.betting);
+    const args=['scripts/betting/run.js','--league-db',paths.league,'--analytics-db',paths.analytics,'--betting-db',paths.betting];
+    await execute(process.execPath,args,{windowsHide:true});
+    league=new Database(paths.league);betting=new Database(paths.betting);
+    const revisions=()=>league.prepare('SELECT RequestedRevision,CompletedRevision FROM BettingRefreshState').get();
+    const settled=revisions();assert.equal(settled.RequestedRevision,settled.CompletedRevision);
+    const idle=await execute(process.execPath,[...args,'--pending'],{windowsHide:true});
+    assert.match(idle.stdout,/No pending betting refresh/);assert.deepEqual(revisions(),settled);
+    // Queued work while another worker holds the lease: repeated backstop launches defer without adding revisions.
+    league.prepare('UPDATE BettingRefreshState SET RequestedRevision=RequestedRevision+1 WHERE Id=1').run();
+    const queued=revisions();
+    const owner=new BettingStore(betting).acquireLock();assert.ok(owner);
+    for(let i=0;i<3;i++)await assert.rejects(execute(process.execPath,[...args,'--pending'],{windowsHide:true}),error=>error.code===WORKER_BUSY_EXIT_CODE);
+    assert.deepEqual(revisions(),queued);
+    betting.prepare('DELETE FROM BettingWorkerLock WHERE Owner=?').run(owner);
+    await execute(process.execPath,[...args,'--pending'],{windowsHide:true});
+    assert.deepEqual(revisions(),{RequestedRevision:queued.RequestedRevision,CompletedRevision:queued.RequestedRevision});
+  }finally{league?.close();betting?.close();f.close();if(dirname(resolve(scratch))!==resolve(tmpdir()))throw Error('Unexpected cleanup target');rmSync(scratch,{recursive:true,force:true});}
+});
+
 test('worker publication under a bounded Node heap reports resource use without exposing private inputs',async t=>{
   const f=preseasonFixture([4,5]),scratch=mkdtempSync(join(tmpdir(),'lads-worker-memory-'));
   try {

@@ -23,15 +23,21 @@ const args=process.argv.slice(2);let seasonId=null;let refresh=false;let init=fa
 let trackedRefresh=false;
 let lockOwner=null;
 let prepareTest=false,prepared=null,rebuildPreseason=false;
+// --pending: consume already-requested work without requesting a new revision.
+// Backstop launchers (API queue, results/Discord workers) use it; otherwise each
+// busy launch during a long refresh bumped RequestedRevision, so the finishing
+// refresh was always behind and another full rebuild started immediately.
+let pendingOnly=false,nothingPending=false;
 const workerStarted=performance.now();
 try {
   for(let i=0;i<args.length;i++) {
     if(args[i]==='--refresh-analytics')refresh=true;
+    else if(args[i]==='--pending')pendingOnly=true;
     else if(args[i]==='--rebuild-preseason')rebuildPreseason=true;
     else if(args[i]==='--init-only')init=true;
     else if(args[i]==='--status')status=true;
     else if(args[i]==='--prepare-local-test')prepareTest=true;
-    else if(args[i]==='--help'){console.log('Usage: node scripts/betting/run.js [--init-only|--status|--refresh-analytics] [--rebuild-preseason] [--prepare-local-test --season-id id] [--season-id id] [--league-db path] [--analytics-db path] [--betting-db path]');process.exit(0);}
+    else if(args[i]==='--help'){console.log('Usage: node scripts/betting/run.js [--init-only|--status|--refresh-analytics|--pending] [--rebuild-preseason] [--prepare-local-test --season-id id] [--season-id id] [--league-db path] [--analytics-db path] [--betting-db path]');process.exit(0);}
     else if(['--season-id','--league-db','--analytics-db','--betting-db'].includes(args[i])) {
       const flag=args[i];const value=args[++i];if(!value)throw new Error('Missing argument');
       if(flag==='--season-id'){seasonId=Number(value);if(!Number.isSafeInteger(seasonId)||seasonId<=0)throw new Error('Invalid season');}
@@ -52,21 +58,27 @@ try {
   let requestedRevision;
   if(!status&&!init&&!seasonId) {
     const state=league.transaction(()=>{
-      markBettingDirty(league,new Date(),{refreshAnalytics:refresh});
+      if(!pendingOnly)markBettingDirty(league,new Date(),{refreshAnalytics:refresh});
+      const current=league.prepare('SELECT RequestedRevision,AnalyticsRequestedRevision,CompletedRevision FROM BettingRefreshState WHERE Id=1').get();
+      if(pendingOnly&&current.RequestedRevision<=current.CompletedRevision)return null;
       league.prepare('UPDATE BettingRefreshState SET LastAttemptAtUtc=? WHERE Id=1').run(new Date().toISOString());
-      return league.prepare('SELECT RequestedRevision,AnalyticsRequestedRevision,CompletedRevision FROM BettingRefreshState WHERE Id=1').get();
+      return current;
     }).immediate();
-    // Corrections require fresh canonical facts, even when this worker was
-    // launched without a flag. Capture both the mode and covered revision in one
-    // transaction so a concurrent correction cannot be acknowledged unseen.
-    refresh ||= state.AnalyticsRequestedRevision>state.CompletedRevision;
-    requestedRevision=state.RequestedRevision;trackedRefresh=true;
+    if(!state)nothingPending=true;
+    else {
+      // Corrections require fresh canonical facts, even when this worker was
+      // launched without a flag. Capture both the mode and covered revision in one
+      // transaction so a concurrent correction cannot be acknowledged unseen.
+      refresh ||= state.AnalyticsRequestedRevision>state.CompletedRevision;
+      requestedRevision=state.RequestedRevision;trackedRefresh=true;
+    }
   }else requestedRevision=league.prepare('SELECT RequestedRevision FROM BettingRefreshState WHERE Id=1').get().RequestedRevision;
   betting=new Database(bettingPath);betting.pragma('journal_mode = WAL');
   const book=new BettingStore(betting);
   if(status)console.log(JSON.stringify({localTesting,jobs:betting.prepare('SELECT JobId,Status,StartedAtUtc,CompletedAtUtc,MarketsOpened,MarketsSettled,IssueCode FROM BettingJobs ORDER BY JobId DESC LIMIT 5').all(),
     markets:betting.prepare('SELECT SeasonId,Status,COUNT(*) AS count FROM BettingMarkets GROUP BY SeasonId,Status').all()},null,2));
   else if(init)console.log('Schedule and Betting migrations complete. Legacy tables are preserved.');
+  else if(nothingPending)console.log('No pending betting refresh.');
   else {
     // Serialize the whole derived refresh, before any Analytics publication.
     lockOwner=book.acquireLock();

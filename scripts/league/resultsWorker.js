@@ -16,7 +16,7 @@ process.once('SIGINT',stop);process.once('SIGTERM',stop);
 async function tick() {
   const nextCheck=await runResultsWorkerCycle(db.db,{refresh:async()=>{
     // The betting worker consumes the durable analytics/settlement rebuild request.
-    const code=await new Promise(resolve=>{const child=spawn(process.execPath,[fileURLToPath(new URL('../betting/run.js',import.meta.url))],{windowsHide:true,stdio:'inherit'});
+    const code=await new Promise(resolve=>{const child=spawn(process.execPath,[fileURLToPath(new URL('../betting/run.js',import.meta.url)),'--pending'],{windowsHide:true,stdio:'inherit'});
       child.once('error',()=>resolve(1));child.once('close',resolve);});
     if(code!==0)throw new Error('Derived analytics/betting refresh deferred or failed; pending work is retained');
   }});
