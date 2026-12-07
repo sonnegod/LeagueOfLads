@@ -17,7 +17,8 @@ export function readPreseasonPreviewHistory(league, { excludeLeagueId, now = new
     const derived = new Database(':memory:');
     try {
       migrateAnalytics(derived);
-      const { runId } = buildAnalytics({ league, analytics: derived, previewLeagueId: candidate.LeagueId, now });
+      // Only the fact tables below are read; scouting output would be discarded with the database.
+      const { runId } = buildAnalytics({ league, analytics: derived, previewLeagueId: candidate.LeagueId, now, draftScouting: false });
       const rows = derived.prepare(`SELECT g.*,m.SeasonId,m.SeriesId,m.LeagueId,m.Stage,m.StartedAtUtc,m.SourceObservedAtUtc,m.DurationSeconds,
         c.PatchKey,e.LaneRole FROM PlayerGameFacts g JOIN MatchFacts m USING(RunId,MatchId)
         JOIN MatchContextFacts c USING(RunId,MatchId) JOIN PlayerPerformanceFacts e USING(RunId,MatchId,PlayerId)

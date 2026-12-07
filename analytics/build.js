@@ -124,7 +124,7 @@ function previewTeams(league, leagueId) {
 // All generation writes and the publication switch occur in one Analytics transaction.
 export function buildAnalytics({ analytics, league, publicDb = null, firstSeasonId = null,
   seasonId = null, previewLeagueId = null,
-  now = new Date(), beforePublish = null }) {
+  now = new Date(), beforePublish = null, draftScouting = true }) {
   const started = performance.now();
   const at = now.toISOString();
   firstSeasonId = positiveId(firstSeasonId, 'first signup season');
@@ -477,7 +477,9 @@ export function buildAnalytics({ analytics, league, publicDb = null, firstSeason
       publishLeagueHighlights(analytics, runId, now);
       // Scouting has its own evidence requirements. A failed scouting projection
       // must not hold up verified analytics or betting; retain its last good run.
-      try {
+      // Throwaway generations that never read scouting (historical pricing) skip it:
+      // it dominated their time and memory (~2 min, ~1 GB per refresh on production data).
+      if (draftScouting) try {
         analytics.transaction(() => buildDraftScouting({ analytics, league, publicDb, runId, now }))();
       } catch (error) {
         flag('source', 'draft', 'draft_scouting_build_failed');
