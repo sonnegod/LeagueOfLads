@@ -7,6 +7,14 @@
   min-width: 0;
 }
 .result-changes-editor { display: grid; gap: 14px; min-width: 0; }
+.group-finishing-order { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border, #30343a); }
+.group-finishing-table th[scope="row"] { text-align: left; min-width: 150px; }
+.group-finishing-table td, .group-finishing-table th { vertical-align: middle; }
+.group-finishing-table td, .group-finishing-table thead th { white-space: nowrap; }
+.group-finishing-table .finishing-position { color: var(--qualification-color); background: var(--qualification-bg); font-weight: 700; }
+.finishing-order-arrows, .finishing-order-actions { display: flex; gap: 6px; justify-content: center; }
+.finishing-order-arrows button { display: inline-flex; align-items: center; }
+.finishing-order-actions { justify-content: flex-end; flex-wrap: wrap; margin-top: 10px; }
 
 .admin-teams-widget h2,
 .admin-teams-widget h3 { margin: 0 0 8px; }

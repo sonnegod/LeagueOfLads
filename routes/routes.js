@@ -32,6 +32,7 @@ import { createLeagueGroupBoardRouter } from './leagueGroupBoardRoutes.js';
 import { createLeagueRulesRouter } from './leagueRulesRoutes.js';
 import { refreshQualificationSetup } from '../config/qualificationStore.js';
 import {createQualificationStageRouter} from './qualificationStageRoutes.js';
+import {createGroupStandingOrderRouter} from './groupStandingOrderRoutes.js';
 import {readQualificationStage,readQualificationMatches,readTiebreakerOverrides,qualificationStageResponse} from '../config/tiebreakerStage.js';
 import { createPlayerLoginRouter } from './playerLoginRoutes.js';
 import {InhouseStore} from '../inhouses/store.js';
@@ -230,6 +231,9 @@ router.use('/site-management', createSiteManagementRouter({ bettingRoutes: admin
 
 router.use('/admin', checkAdmin);
 router.use('/admin', mutationRefresh);
+router.use('/admin',createGroupStandingOrderRouter({db:db.db,getActiveLeague:()=>db.getActiveLeague()?.[0],
+  getGroups:id=>db.getLeagueSetup(id),getRules:id=>db.getLeagueRules(id),
+  audit:(type,message)=>db.recordAdminAudit(type,message)}));
 router.use('/admin',createQualificationStageRouter({db:db.db,getActiveLeague:()=>db.getActiveLeague()?.[0],
   getRules:id=>db.getLeagueRules(id),getGroups:id=>db.getLeagueSetup(id),getLastMatch:()=>db.getLastMatchForActiveLeague()?.[0],
   getUnlinkedCount:id=>db.getUnlinkedRosterCount(id),

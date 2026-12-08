@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import dotenv from 'dotenv';
 import { classifyStandings, DEFAULT_LEAGUE_RULES } from './config/leagueRules.js';
 import { buildGroupResults } from './config/groupResults.js';
+import {readGroupStandingOrder} from './config/groupStandingOrder.js';
 import { rebuildLeagueGroupStandings } from './config/groupStandings.js';
 import { planRosterLinks } from './config/rosterMatching.js';
 import SiteRulesStore from './config/siteRulesStore.js';
@@ -1976,7 +1977,7 @@ class DBInstance {
     }
 
     getGroupStats(groupInfo){
-        return this.queryDatabase( `
+        const teams = this.queryDatabase( `
             SELECT * FROM (
                 SELECT lg.TeamId, NULL AS EntryId, NULL AS TeamSubmissionId,
                        COALESCE(ltn.DisplayName, t.TeamName, 'Team ' || lg.TeamId) AS TeamName,
@@ -2004,9 +2005,9 @@ class DBInstance {
                 LEFT JOIN LeagueStandings ls ON ls.LeagueId = e.LeagueId AND ls.TeamId = e.TeamId
                 LEFT JOIN Neustadtl n ON n.LeagueId = e.LeagueId AND n.TeamId = e.TeamId
                 WHERE e.GroupId = ? AND e.LeagueId = ?
-            ) ORDER BY Wins DESC, Score DESC, SortOrder, TeamName
+            ) ORDER BY Wins DESC, Losses ASC, Score DESC, SortOrder, TeamName
         `,[groupInfo.GroupId, groupInfo.LeagueId, groupInfo.GroupId, groupInfo.LeagueId]);
-
+        return readGroupStandingOrder(this.db, groupInfo.LeagueId, groupInfo.GroupId, teams).teams;
     };
 
     getLeagueSetup(leagueId){

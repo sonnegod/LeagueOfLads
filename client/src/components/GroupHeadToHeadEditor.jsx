@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import './CurrentLeagueTeams.css';
+import GroupFinishingOrder from './GroupFinishingOrder';
 
 async function request(url, options) {
   const response = await fetch(url, options);
@@ -125,5 +126,7 @@ export default function GroupHeadToHeadEditor({ refreshKey, onResultsUpdated, ti
         })}
       </tr>)}</tbody>
     </table></div>}
+    {!isTiebreaker && selectedId && <GroupFinishingOrder key={selectedId} groupId={selectedId}
+      refreshKey={refreshKey} onResultsUpdated={onResultsUpdated} />}
   </section>;
 }

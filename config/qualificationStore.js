@@ -1,12 +1,14 @@
 import {normalizeLeagueRules,normalizeQualificationPlan} from './leagueRules.js';
 import {createHash} from 'node:crypto';
 import {ensureTiebreakerStageSchema} from './tiebreakerStage.js';
+import {ensureGroupStandingOrderSchema} from './groupStandingOrder.js';
 
 export const qualificationRevision=rules=>createHash('sha256').update(JSON.stringify(rules?normalizeLeagueRules(rules):null)).digest('hex');
 
 // Additive startup migration; no historical data scan or rule conversion.
 export function ensureQualificationSchema(db) {
   ensureTiebreakerStageSchema(db);
+  ensureGroupStandingOrderSchema(db);
   for(const table of ['LeagueRules']) {
     const columns=db.pragma(`table_info(${table})`);
     if(columns.length&&!columns.some(c=>c.name==='QualificationJson'))db.exec(`ALTER TABLE ${table} ADD COLUMN QualificationJson TEXT`);
