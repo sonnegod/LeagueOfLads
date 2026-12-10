@@ -1,10 +1,13 @@
 import {ensureInhouseSchema} from './schema.js';
-import {selectPlayers, captains, bestTeams, autoPick, draftTurnSide, PICK_ORDER, ratingChanges} from './model.js';
+import {selectPlayers, captains, selectVolunteerCaptains, bestTeams, autoPick, draftTurnSide, PICK_ORDER, ratingChanges} from './model.js';
 import {randomBytes, randomInt} from 'node:crypto';
 import {draftChoices, lobbyChoices} from './lobbyChoices.js';
 import {InhouseAccess} from './access.js';
 import {inhouseAvailabilityLabels, isInhouseQueueEnabled} from '../shared/inhouseAvailability.js';
 import {allInhouseBotsInactive, inhouseBotStatus} from '../shared/inhouseBotStatus.js';
+
+const CAPTAIN_VOLUNTEER_MS = 20_000;
+const isCaptainSelection = game => game.Status === 'drafting' && game.CaptainA == null && game.CaptainB == null;
 
 export function fail(message, status = 400) {throw Object.assign(new Error(message), {status});}
 export function positiveId(value, label = 'ID') {
@@ -253,7 +256,8 @@ export class InhouseStore {
   }
   members(id) {
     return this.db.prepare(`SELECT m.*,p.Name,m.RatingAtDraft Rating,m.GamesAtDraft Games,p.Wins,p.Losses
-      FROM InhouseMembers m JOIN InhousePlayers p USING(PlayerId) WHERE m.InhouseId=? ORDER BY m.JoinedAt,m.PlayerId`).all(id).map(unpack);
+      FROM InhouseMembers m JOIN InhousePlayers p USING(PlayerId) WHERE m.InhouseId=? ORDER BY m.JoinedAt,m.PlayerId`).all(id)
+      .map(row => ({...unpack(row), captainVolunteer:Boolean(row.CaptainVolunteer)}));
   }
   availableBot() {
     if (this.workerRestartUntil() > this.clock()) return null;
@@ -396,8 +400,9 @@ export class InhouseStore {
   }
   game(id) {
     const g = this.rawGame(id), players = this.members(id);
+    const captainSelection = isCaptainSelection(g);
     const draftChoice = draftChoices(g);
-    const turnSide = g.Status === 'drafting' && !draftChoice ? draftTurnSide(g.Turn, g.DraftFirstSide) : null;
+    const turnSide = g.Status === 'drafting' && !captainSelection && !draftChoice ? draftTurnSide(g.Turn, g.DraftFirstSide) : null;
     const fixed = Object.fromEntries(players.filter(p => p.side).map(p => [p.playerId, p.side]));
     const seeds = {A: g.CaptainA, B: g.CaptainB};
     const allowedPicks = turnSide ? players.filter(p => !p.side &&
@@ -409,7 +414,7 @@ export class InhouseStore {
       botId: g.BotId, lobbyId: g.LobbyId, lobbyName: g.LobbyName, gameMode: g.GameMode, serverRegion: g.ServerRegion,
       lobbyJoinStartedAt: g.LobbyJoinStartedAt, botLaunchedAt: g.BotLaunchedAt, lobbyCleanupRequestedAt: g.LobbyCleanupRequestedAt,
       hostingError: g.HostingError,
-      draftChoice, lobbyChoices: lobbyChoices(g),
+      captainSelection, draftChoice, lobbyChoices: lobbyChoices(g),
       verification: this.db.prepare('SELECT MatchId matchId,Status status,LastError error FROM InhouseBotLookups WHERE InhouseId=? ORDER BY LookupId DESC LIMIT 1').get(g.InhouseId) || null,
       turnSide, players, allowedPicks};
   }
@@ -483,20 +488,50 @@ export class InhouseStore {
       if (!updated.changes) fail('You are not in this inhouse', 403);
       const players = this.members(id);
       if (players.every(p => p.ready)) {
-        const seeds = g.PlayerCount === 1 ? {A:players[0].playerId,B:null} : captains(players);
-        this.db.prepare('UPDATE InhouseGames SET CaptainA=?,CaptainB=? WHERE InhouseId=?').run(seeds.A, seeds.B, id);
-        for (const side of ['A', 'B']) this.db.prepare('UPDATE InhouseMembers SET Side=? WHERE InhouseId=? AND PlayerId=?').run(side, id, seeds[side]);
-        if (g.DraftMode === 'automatic') this.finalize(id, g.PlayerCount === 1 ? {sides:{[players[0].playerId]:'A'},positions:{}} : bestTeams(players, g.QueueMode, {}, seeds), now);
-        else {
-          const coinWinner = this.random(2) === 0 ? seeds.A : seeds.B;
-          this.db.prepare("UPDATE InhouseGames SET Status='drafting',DraftCoinWinner=?,Deadline=? WHERE InhouseId=?")
-            .run(coinWinner, now + 60000, id);
-          this.audit('draft-coin-flip', null, id, {winnerId:coinWinner});
+        if (g.PlayerCount === 10) {
+          this.db.prepare("UPDATE InhouseGames SET Status='drafting',Deadline=? WHERE InhouseId=?")
+            .run(now + CAPTAIN_VOLUNTEER_MS, id);
+        } else {
+          const seeds = g.PlayerCount === 1 ? {A:players[0].playerId,B:null} : captains(players);
+          this.assignCaptains(g, players, seeds, now);
         }
-        this.audit('ready', null, id, {captains: seeds});
+        this.audit('ready', null, id, {});
       }
       return {ok: true};
     });
+  }
+  volunteerCaptain(id, playerId, volunteer) {
+    if (typeof volunteer !== 'boolean') fail('Choose whether to volunteer');
+    return this.mutate(() => {
+      const now = this.clock(), game = this.rawGame(id);
+      if (!isCaptainSelection(game) || game.Deadline <= now) fail('Captain sign-up has ended', 409);
+      if (!this.db.prepare('SELECT 1 FROM InhouseMembers WHERE InhouseId=? AND PlayerId=? AND Ready=1').get(id, playerId))
+        fail('Only ready players in this inhouse can volunteer', 403);
+      this.db.prepare('UPDATE InhouseMembers SET CaptainVolunteer=? WHERE InhouseId=? AND PlayerId=? AND CaptainVolunteer<>?')
+        .run(Number(volunteer), id, playerId, Number(volunteer));
+      if (volunteer) {
+        const players = this.members(id);
+        if (players.filter(player => player.captainVolunteer).length === 2)
+          this.assignCaptains(game, players, selectVolunteerCaptains(players), now);
+      }
+      return {volunteer};
+    });
+  }
+  assignCaptains(game, players, seeds, now) {
+    const id = game.InhouseId;
+    this.db.prepare('UPDATE InhouseGames SET CaptainA=?,CaptainB=? WHERE InhouseId=?').run(seeds.A, seeds.B, id);
+    const assignSide = this.db.prepare('UPDATE InhouseMembers SET Side=? WHERE InhouseId=? AND PlayerId=?');
+    for (const side of ['A', 'B']) assignSide.run(side, id, seeds[side]);
+    this.audit('captains-selected', null, id, {captains:seeds, volunteers:players.filter(p => p.captainVolunteer).map(p => p.playerId)});
+    if (game.DraftMode === 'automatic') {
+      const teams = game.PlayerCount === 1 ? {sides:{[seeds.A]:'A'},positions:{}} : bestTeams(players, game.QueueMode, {}, seeds);
+      this.finalize(id, teams, now);
+      return;
+    }
+    const coinWinner = this.random(2) === 0 ? seeds.A : seeds.B;
+    this.db.prepare("UPDATE InhouseGames SET Status='drafting',DraftCoinWinner=?,Deadline=? WHERE InhouseId=?")
+      .run(coinWinner, now + 60000, id);
+    this.audit('draft-coin-flip', null, id, {winnerId:coinWinner});
   }
   finalize(id, teams, now) {
     if (!teams) fail('No valid team assignment is available', 409);
@@ -572,6 +607,7 @@ export class InhouseStore {
       this.advance(now);
       const g = this.rawGame(id);
       if (g.Status !== 'drafting' || body.turn !== g.Turn) fail('The draft has moved on. Refresh and try again.', 409);
+      if (isCaptainSelection(g)) fail('Wait until the captains are selected', 409);
       if (draftChoices(g)) fail('Complete the coin-flip choices before drafting players', 409);
       const side = draftTurnSide(g.Turn, g.DraftFirstSide);
       if (Number(actorId) !== (side === 'A' ? g.CaptainA : g.CaptainB)) fail('Only the current captain can pick', 403);
@@ -610,6 +646,11 @@ export class InhouseStore {
     for (const g of expired) {
       if (g.Status === 'ready') this.cancelInside(g, 'Ready check expired', null, true);
       if (g.Status === 'drafting') {
+        if (isCaptainSelection(g)) {
+          const players = this.members(g.InhouseId);
+          this.assignCaptains(g, players, selectVolunteerCaptains(players), now);
+          continue;
+        }
         const choice = draftChoices(g);
         if (choice) {
           this.chooseDraftInside(g, choice, choice.options[this.random(choice.options.length)], now);

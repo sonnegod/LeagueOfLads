@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3';
 import {InhouseStore} from '../../inhouses/store.js';
+import {captains} from '../../inhouses/model.js';
 
 export function vouchTestPlayer(db, id, at) {
   db.prepare('INSERT OR IGNORE INTO InhouseVouches VALUES(?,?,99)').run(id, at);
@@ -45,6 +46,12 @@ export function inhouseFixture(options = {}) {
   }
   function ready(id) {
     for (const p of store.members(id)) store.ready(id, p.playerId);
+    if (store.game(id).captainSelection) {
+      if (options.manualCaptainSelection) return store.game(id);
+      const {A, B} = captains(store.members(id));
+      store.volunteerCaptain(id, A, true);
+      store.volunteerCaptain(id, B, true);
+    }
     const game = store.game(id);
     if (game.draftChoice && !options.manualDraftChoices) {
       const {captainId, step} = game.draftChoice;

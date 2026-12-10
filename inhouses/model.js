@@ -42,10 +42,17 @@ export function selectPlayers(queue, mode) {
   return result.sort(earlier);
 }
 
+const byCaptainRating = (a, b) => b.rating - a.rating || earlier(a, b);
+
 export function captains(players) {
-  const sorted = [...players].sort((a, b) => b.rating - a.rating || earlier(a, b));
+  const sorted = [...players].sort(byCaptainRating);
   // B is the higher-rated captain. Pick order is decided separately.
   return {A: sorted[1].playerId, B: sorted[0].playerId};
+}
+
+export function selectVolunteerCaptains(players) {
+  const ranked = [...players].sort((a, b) => Number(b.captainVolunteer) - Number(a.captainVolunteer) || byCaptainRating(a, b));
+  return captains(ranked.slice(0, 2));
 }
 
 function assignRoles(team) {

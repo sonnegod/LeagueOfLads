@@ -30,6 +30,19 @@ function BotLobbyDetails({game, now, busy, onReinvite}) {
     </div>}
   </>;
 }
+function CaptainSelection({game, mine, busy, onVolunteer, seconds}) {
+  const volunteers = game.players.filter(player => player.captainVolunteer);
+  return <section className="inhouse-lobby-choices" aria-label="Captain sign-up">
+    <h3>Volunteer to captain</h3>
+    <p>The first two volunteers become captains. At the end of the timer, the highest-rated players fill any open spots.</p>
+    <p aria-live="polite"><strong>{volunteers.length}/2 volunteers</strong>{volunteers.length > 0 && ` · ${volunteers.map(player => player.name).join(', ')}`}</p>
+    {mine && onVolunteer && <div className="inhouse-choice-actions">
+      <button type="button" disabled={busy || seconds === 0}
+        onClick={() => onVolunteer(game.id, !mine.captainVolunteer)}>{mine.captainVolunteer ? 'Withdraw volunteer' : 'Volunteer as captain'}</button>
+    </div>}
+  </section>;
+}
+
 function CaptainDraftChoice({game, userId, busy, onChoose, seconds}) {
   const choice = game.draftChoice;
   const winner = game.players.find(player => player.playerId === choice.coinWinnerId);
@@ -80,7 +93,7 @@ export function InhousePlayer({player, showResult = false}) {
   </div>;
 }
 
-export default function InhouseGameCard({game, userId, now, busy, onReady, onPick, onDraftChoice, onLobbyChoice, onReinvite, onDismiss, allowReadyPreview = false}) {
+export default function InhouseGameCard({game, userId, now, busy, onReady, onCaptainVolunteer, onPick, onDraftChoice, onLobbyChoice, onReinvite, onDismiss, allowReadyPreview = false}) {
   const mine = game.players.find(p => String(p.playerId) === String(userId));
   if (game.status === 'ready' && !mine && !allowReadyPreview) return null;
   const canPick = game.status === 'drafting' && game.turnSide && onPick && Number(userId) === (game.turnSide === 'A' ? game.captainA : game.captainB);
@@ -89,7 +102,7 @@ export default function InhouseGameCard({game, userId, now, busy, onReady, onPic
   const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
   const radiantSide=game.radiantSide||game.lobbyChoices?.radiantSide;
   return <article className={`inhouse-card inhouse-game${mine ? ' is-mine' : ''}`}>
-    <header className="inhouse-card-heading"><div><span className="inhouse-eyebrow">Inhouse #{game.id}</span><h2>{game.status === 'completed' ? 'Postgame report' : game.lobbyCleanupRequestedAt && game.status !== 'cancelled' ? 'Releasing lobby bot' : choosing ? 'Captain lobby choices'
+    <header className="inhouse-card-heading"><div><span className="inhouse-eyebrow">Inhouse #{game.id}</span><h2>{game.captainSelection ? 'Captain sign-up' : game.status === 'completed' ? 'Postgame report' : game.lobbyCleanupRequestedAt && game.status !== 'cancelled' ? 'Releasing lobby bot' : choosing ? 'Captain lobby choices'
       : game.status==='awaiting_game' ? game.botLaunchedAt ? 'Starting game' : game.lobbyJoinStartedAt ? 'Join the Dota lobby' : 'Preparing lobby' : inhouseStatus[game.status]}</h2></div>
       {deadline && <span className="inhouse-timer" aria-label="Time remaining">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>}
       {onDismiss && ['completed', 'cancelled'].includes(game.status) && <button type="button" className="inhouse-report-dismiss" aria-label="Dismiss postgame report" title="Dismiss report" onClick={() => onDismiss(game.id)}><X size={18} aria-hidden="true" /></button>}</header>
@@ -116,6 +129,7 @@ export default function InhouseGameCard({game, userId, now, busy, onReady, onPic
         {game.rated===false&&<p>This solo test is unrated.</p>}
         <p>Players have been released. Join the queue when you are ready for another game.</p>
       </section>}
+      {game.captainSelection && <CaptainSelection game={game} mine={mine} busy={busy} seconds={seconds} onVolunteer={onCaptainVolunteer} />}
       {game.draftChoice && <CaptainDraftChoice game={game} userId={userId} busy={busy} seconds={seconds} onChoose={onDraftChoice} />}
       {game.status === 'drafting' && game.turnSide && <p aria-live="polite">Team {game.turnSide} picks next · Pick {game.turn + 1}/8{canPick ? ' · Your pick' : ''}</p>}
       {choosing && <CaptainLobbyChoices game={game} userId={userId} busy={busy} seconds={seconds} onChoose={onLobbyChoice} />}
@@ -123,7 +137,7 @@ export default function InhouseGameCard({game, userId, now, busy, onReady, onPic
         ? mine ? <BotLobbyDetails game={game} now={now} busy={busy} onReinvite={onReinvite} /> : <p>Bot {game.botId} is preparing this lobby.</p>
         : <p>This inhouse predates bot hosting. An admin can cancel it and start a bot-hosted game, or verify its existing match ID.</p>)}
       {game.hostingError && !['completed','cancelled'].includes(game.status) && <p className="inhouse-notice">{game.hostingError}</p>}
-      <div className="inhouse-teams">{['A', 'B'].map(side => {
+      {!game.captainSelection && <div className="inhouse-teams">{['A', 'B'].map(side => {
         const players = game.players.filter(p => p.side === side).sort((a, b) => (a.position || 9) - (b.position || 9) || (a.pickNumber || 0) - (b.pickNumber || 0));
         const captain = game.players.find(p => p.playerId === (side === 'A' ? game.captainA : game.captainB));
         return <section key={side} className={`inhouse-team inhouse-team-${side.toLowerCase()}`}>
@@ -132,7 +146,7 @@ export default function InhouseGameCard({game, userId, now, busy, onReady, onPic
           {game.gameMode===2&&game.lobbyChoices?.firstPickSide&&<p className="inhouse-muted">{game.lobbyChoices.firstPickSide===side?'First pick':'Second pick'} · Captain’s Mode</p>}
           {players.map(player => <InhousePlayer key={player.playerId} player={player} showResult={game.status === 'completed'} />)}
         </section>;
-      })}</div>
+      })}</div>}
       {game.status === 'drafting' && <section className="inhouse-available"><h3>Available players</h3><div className="inhouse-pick-grid">
         {game.players.filter(p => !p.side).map(player => <div className="inhouse-pick" key={player.playerId}><InhousePlayer player={player} />
           {canPick && <button disabled={busy || !game.allowedPicks.includes(player.playerId) || seconds === 0}

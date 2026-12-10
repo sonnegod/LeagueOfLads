@@ -144,6 +144,8 @@ export function createInhouseRoutes({store, requireAdmin, restartWorker, playerN
   publicRoutes.post('/queue', signedIn, endpoint((req, res) => res.json(store.join(req.inhousePlayerId, req.body || {}, playerName(req.inhousePlayerId, req)))));
   publicRoutes.delete('/queue', signedIn, endpoint((req, res) => res.json(store.leave(req.inhousePlayerId))));
   publicRoutes.post('/games/:id/ready', signedIn, endpoint((req, res) => res.json(store.ready(positiveId(req.params.id), req.inhousePlayerId))));
+  publicRoutes.put('/games/:id/captain-volunteer', signedIn, endpoint((req, res) =>
+    res.json(store.volunteerCaptain(positiveId(req.params.id), req.inhousePlayerId, req.body?.volunteer))));
   publicRoutes.post('/games/:id/pick', signedIn, endpoint((req, res) => res.json(store.pick(positiveId(req.params.id), req.inhousePlayerId, req.body || {}))));
   publicRoutes.post('/games/:id/draft-choice', signedIn, endpoint((req, res) => res.json(store.chooseDraft(positiveId(req.params.id), req.inhousePlayerId, req.body || {}))));
   publicRoutes.post('/games/:id/lobby-choice', signedIn, endpoint((req, res) => res.json(store.chooseLobby(positiveId(req.params.id), req.inhousePlayerId, req.body || {}))));

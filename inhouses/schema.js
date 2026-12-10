@@ -153,6 +153,7 @@ export function ensureInhouseSchema(db) {
     add('InhouseGames', 'LobbyCleanupRequestedAt', 'INTEGER');
     add('InhouseMembers', 'ReinviteRequestedAt', 'INTEGER');
     add('InhouseMembers', 'ReinviteHandledAt', 'INTEGER');
+    add('InhouseMembers', 'CaptainVolunteer', 'INTEGER NOT NULL DEFAULT 0 CHECK(CaptainVolunteer IN (0,1))');
     add('InhouseWorker', 'RestartUntil', 'INTEGER NOT NULL DEFAULT 0');
     if (!db.pragma('table_info(InhouseGames)').some(column => column.name === 'PlayerCount')) {
       db.exec('ALTER TABLE InhouseGames ADD COLUMN PlayerCount INTEGER NOT NULL DEFAULT 10 CHECK(PlayerCount IN (1,2,10))');

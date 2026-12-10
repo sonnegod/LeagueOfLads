@@ -134,6 +134,7 @@ function InhousesContent() {
     } : undefined}
     onReinvite={id => run(`/inhouses/games/${id}/reinvite`, 'POST')}
     onReady={id => run(`/inhouses/games/${id}/ready`, 'POST')}
+    onCaptainVolunteer={(id, volunteer) => run(`/inhouses/games/${id}/captain-volunteer`, 'PUT', {volunteer})}
     onDraftChoice={(id, choice, step) => run(`/inhouses/games/${id}/draft-choice`, 'POST', {choice, step})}
     onLobbyChoice={(id,choice,turn)=>run(`/inhouses/games/${id}/lobby-choice`,'POST',{choice,turn})}
     onPick={(id, playerId, turn) => run(`/inhouses/games/${id}/pick`, 'POST', {playerId, turn})} />;

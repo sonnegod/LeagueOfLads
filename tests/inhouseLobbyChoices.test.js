@@ -4,6 +4,61 @@ import {inhouseFixture} from './helpers/inhouseFixture.js';
 import {inhouseBotFixture} from './helpers/inhouseBotFixture.js';
 import {InhouseStore} from '../inhouses/store.js';
 
+test('the second volunteer immediately closes captain sign-up and starts the draft coin flip', () => {
+  const f = inhouseFixture({draftMode:'captain', manualCaptainSelection:true, random:() => 0});
+  try {
+    f.store.profile(1, 'Top rated');
+    f.db.prepare('UPDATE InhousePlayers SET Rating=1500 WHERE PlayerId=1').run();
+    const id = f.ten();
+    for (let player = 1; player < 10; player++) f.store.ready(id, player);
+    assert.equal(f.store.game(id).captainSelection, false);
+    f.store.ready(id, 10);
+    const opened = f.store.game(id);
+    assert.equal(opened.captainSelection, true);
+    assert.equal(opened.deadline, f.clock() + 20000);
+    assert.equal(opened.draftChoice, null);
+    assert.deepEqual(opened.allowedPicks, []);
+    assert.throws(() => f.store.volunteerCaptain(id, 20, true), {status:403});
+    f.store.volunteerCaptain(id, 8, true);
+    f.store.volunteerCaptain(id, 8, true);
+    assert.equal(f.store.game(id).captainSelection, true);
+    f.advance(1000);
+    f.store.volunteerCaptain(id, 9, true);
+    const drafted = f.store.game(id);
+    assert.equal(drafted.captainSelection, false);
+    assert.deepEqual([drafted.captainA, drafted.captainB].sort(), [8,9]);
+    assert.equal(drafted.draftChoice.coinWinnerId, drafted.captainA);
+    assert.equal(drafted.deadline, f.clock() + 60000);
+    assert.throws(() => f.store.volunteerCaptain(id, 1, true), {status:409});
+  } finally {f.close();}
+});
+
+test('at expiry a volunteer keeps their spot and the highest-rated players fill the rest', () => {
+  for (const volunteer of [null, 10]) {
+    const f = inhouseFixture({manualCaptainSelection:true, random:() => 0});
+    try {
+      for (const [id, rating] of [[2,1500],[5,1400]]) {
+        f.store.profile(id, `Player ${id}`);
+        f.db.prepare('UPDATE InhousePlayers SET Rating=? WHERE PlayerId=?').run(rating, id);
+      }
+      const id = f.ten(); f.ready(id);
+      f.store.volunteerCaptain(id, 9, true);
+      f.store.volunteerCaptain(id, 9, false);
+      if (volunteer) f.store.volunteerCaptain(id, volunteer, true);
+      f.advance(19999); f.store.tick();
+      assert.equal(f.store.game(id).captainSelection, true);
+      f.advance(1);
+      assert.throws(() => f.store.volunteerCaptain(id, 9, true), {status:409});
+      f.store.tick();
+      const game = f.store.game(id);
+      assert.equal(game.status, 'awaiting_game');
+      assert.equal(game.captainB, 2);
+      assert.equal(game.captainA, volunteer ?? 5);
+      assert.equal(game.lobbyChoices.pending, true);
+    } finally {f.close();}
+  }
+});
+
 for (const [winnerChoice, otherChoice, firstSide, lobbySide] of [
   ['player_first', null, 'B', 'A'],
   ['player_second', null, 'A', 'A'],

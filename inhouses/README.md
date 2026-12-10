@@ -69,7 +69,10 @@ the same configurable inhouse ticket.
    positions, and join the solo queue when availability permits.
 2. The server atomically reserves the selected players and an online bot. If
    every bot is busy or offline, players keep waiting in the queue.
-3. Players confirm the 60-second ready check. In captain draft, a coin flip
+3. Players confirm the 60-second ready check. Ten-player lobbies then have 20
+   seconds to volunteer as captain. The first two volunteers get the spots and
+   end the timer. If any spots remain at expiry, the highest-rated available
+   players fill them. In captain draft, a coin flip
    decides who chooses the website player draft order or claims first choice in
    the Dota lobby. The other captain gets the remaining decision. The team
    picked to go first opens the snake draft.
