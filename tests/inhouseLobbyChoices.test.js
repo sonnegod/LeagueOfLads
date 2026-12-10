@@ -2,6 +2,73 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {inhouseFixture} from './helpers/inhouseFixture.js';
 import {inhouseBotFixture} from './helpers/inhouseBotFixture.js';
+import {InhouseStore} from '../inhouses/store.js';
+
+for (const [winnerChoice, otherChoice, firstSide, lobbySide] of [
+  ['player_first', null, 'B', 'A'],
+  ['player_second', null, 'A', 'A'],
+  ['lobby_priority', 'player_first', 'A', 'B'],
+  ['lobby_priority', 'player_second', 'B', 'B'],
+]) test(`captain coin flip assigns player draft order and lobby priority for ${winnerChoice}${otherChoice ? ` / ${otherChoice}` : ''}`, () => {
+  const f = inhouseFixture({draftMode:'captain', queueMode:'preference', gameMode:2, manualDraftChoices:true, manualLobbyChoices:true, random:() => 1});
+  try {
+    const id = f.ten(), ready = f.ready(id);
+    const store = new InhouseStore(f.db, {clock:f.clock, random:() => {throw Error('Do not flip the coin again');}});
+    const {captainA, captainB} = ready;
+    const choose = (actor, step, choice) => store.chooseDraft(id, actor, {step, choice});
+    assert.equal(store.game(id).draftChoice.coinWinnerId, captainB);
+    assert.deepEqual(ready.allowedPicks, []);
+    assert.equal(ready.lobbyChoices.pending, false);
+    assert.throws(() => store.pick(id, captainA, {turn:0, playerId:3}), {status:409});
+    assert.throws(() => choose(captainA, 'priority', winnerChoice), {status:403});
+    choose(captainB, 'priority', winnerChoice);
+    if (otherChoice) {
+      const next = store.game(id);
+      assert.equal(next.draftChoice.captainId, captainA);
+      assert.equal(next.turnSide, null);
+      assert.throws(() => choose(captainB, 'priority', 'player_first'), {status:409});
+      assert.throws(() => choose(captainA, 'player_order', 'lobby_priority'), {status:400});
+      choose(captainA, 'player_order', otherChoice);
+    }
+
+    const otherSide = firstSide === 'A' ? 'B' : 'A';
+    const order = [firstSide, otherSide, otherSide, firstSide, firstSide, otherSide, otherSide, firstSide];
+    for (const [turn, side] of order.entries()) {
+      const game = store.game(id);
+      assert.equal(game.lobbyChoices.pending, false);
+      assert.equal(game.turnSide, side);
+      const current = side === 'A' ? captainA : captainB;
+      const other = side === 'A' ? captainB : captainA;
+      const playerId = game.allowedPicks[0];
+      assert.throws(() => store.pick(id, other, {turn, playerId}), {status:403});
+      store.pick(id, current, {turn, playerId});
+    }
+    const formed = store.game(id);
+    assert.equal(formed.status, 'awaiting_game');
+    assert.equal(formed.lobbyChoices.captainId, lobbySide === 'A' ? captainA : captainB);
+    assert.equal(formed.lobbyChoices.pending, true);
+    assert.equal(formed.lobbyChoices.deadline, f.clock() + 60000);
+    for (const side of ['A', 'B']) assert.deepEqual(formed.players.filter(p => p.side === side).map(p => p.position).sort(), [1,2,3,4,5]);
+  } finally {f.close();}
+});
+
+test('expired captain decisions select the remaining options and an automatic pick follows the chosen order', () => {
+  const f = inhouseFixture({draftMode:'captain', manualDraftChoices:true, random:n=>n-1});
+  try {
+    const id = f.ten();
+    const {captainA, captainB} = f.ready(id);
+    f.advance(60001); f.store.tick();
+    assert.equal(f.store.game(id).draftChoice.captainId, captainA);
+    f.advance(60001); f.store.tick();
+    const game = f.store.game(id);
+    assert.equal(game.turn, 0);
+    assert.equal(game.turnSide, 'B', 'Captain A automatically chose second pick');
+    assert.equal(f.store.rawGame(id).ChoiceCaptain, captainB);
+    f.advance(60001); f.store.tick();
+    assert.equal(f.store.game(id).players.find(player => player.pickNumber === 1).side, 'B');
+    assert.ok(f.store.auditLog().filter(row=>row.action === 'draft-choice').every(row=>row.details.automatic));
+  } finally {f.close();}
+});
 
 for(const coin of [0,1])for(const first of ['radiant','dire','first_pick','second_pick'])for(const remaining of [0,1]) {
   test(`captain choices: coin ${coin}, ${first}, remaining option ${remaining}`,()=>{
@@ -56,9 +123,16 @@ test('captain choice deadlines auto-select only the remaining category, and All 
 });
 
 for(const pick of ['first_pick','second_pick'])test(`bot applies captain choices (${pick}), respects team B on Radiant and publishes rating changes on completion`,()=>{
-  const f=inhouseBotFixture({gameMode:2,manualLobbyChoices:true,random:()=>1});
+  const f=inhouseBotFixture({draftMode:'captain',gameMode:2,manualDraftChoices:true,manualLobbyChoices:true,random:()=>1});
   try {
     const id=f.ten(),game=f.ready(id);
+    f.step();assert.equal(f.commands.some(c=>c.name==='create'),false);
+    f.store.chooseDraft(id, game.captainB, {step:'priority', choice:'lobby_priority'});
+    f.store.chooseDraft(id, game.captainA, {step:'player_order', choice:'player_first'});
+    for (let turn = 0; turn < 8; turn++) {
+      const draft = f.store.game(id);
+      f.store.pick(id, draft.turnSide === 'A' ? game.captainA : game.captainB, {turn, playerId:draft.allowedPicks[0]});
+    }
     f.step();assert.equal(f.commands.some(c=>c.name==='create'),false);
     f.store.chooseLobby(id,game.captainB,{turn:0,choice:'radiant'});
     f.step();assert.equal(f.commands.some(c=>c.name==='create'),false);
@@ -80,8 +154,8 @@ for(const pick of ['first_pick','second_pick'])test(`bot applies captain choices
     assert.equal(f.db.prepare('SELECT COUNT(*) n FROM InhouseQueue WHERE InhouseId=?').get(id).n,0);
     for(const player of completed.players){
       assert.equal(player.ratingBefore,1000);
-      assert.equal(player.ratingAfter,player.side==='B'?1024:976);
-      assert.equal(player.ratingDelta,player.side==='B'?24:-24);
+      assert.equal(player.ratingAfter,player.side==='B'?1012:988);
+      assert.equal(player.ratingDelta,player.side==='B'?12:-12);
     }
     f.step();f.step();assert.equal(f.store.botStatus()[0].gameId,null);
   }finally{f.cleanup();}

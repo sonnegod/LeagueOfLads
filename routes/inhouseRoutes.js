@@ -4,6 +4,7 @@ import {fail, positiveId} from '../inhouses/store.js';
 import {createInhouseActivityStream} from '../inhouses/activityStream.js';
 import {visibleSnapshot,visibleActivity,canKeepInhouseStream} from '../inhouses/visibility.js';
 import {createInhouseAccessStream} from '../inhouses/accessStream.js';
+import {canJoinInhouseQueue, isInhousePublic} from '../shared/inhouseAvailability.js';
 
 const endpoint = fn => async (req, res) => {
   try {await fn(req, res);}
@@ -33,7 +34,8 @@ export function createInhouseStream(store, {intervalMs = 1000, maxClients = 250}
   function stateFrame(viewer) {
     // Cached data may outlive its last viewer. Always timestamp a new delivery
     // now so reconnecting clients don't move deadline clocks into the past.
-    return `id: ${revision}\nevent: state\ndata: ${JSON.stringify({...visibleSnapshot(snapshot,viewer), access: store.access.permissions(viewer.playerId), serverNow: store.clock()})}\n\n`;
+    const workerRestart = viewer.restartSupported ? {workerRestart: {until: store.workerRestartUntil()}} : {};
+    return `id: ${revision}\nevent: state\ndata: ${JSON.stringify({...visibleSnapshot(snapshot,viewer), ...workerRestart, access: store.access.permissions(viewer.playerId), serverNow: store.clock()})}\n\n`;
   }
   function poll() {
     try {
@@ -61,7 +63,7 @@ export function createInhouseStream(store, {intervalMs = 1000, maxClients = 250}
   };
 }
 
-export function createInhouseRoutes({store, requireAdmin, playerName = (id, req) => req.user?.displayName || `Player ${id}`,
+export function createInhouseRoutes({store, requireAdmin, restartWorker, playerName = (id, req) => req.user?.displayName || `Player ${id}`,
   isOfficialTicket = () => false, isAdmin = req=>Boolean(req.admin||req.user?.isAdmin)}) {
   const publicRoutes = express.Router(), adminRoutes = express.Router();
   const stream = createInhouseStream(store);
@@ -73,6 +75,7 @@ export function createInhouseRoutes({store, requireAdmin, playerName = (id, req)
     return next();
   });
   const viewer=req=>({playerId:Number(requestAccountId(req))||null,administrator:req.inhouseAdmin===true&&store.settings().availability!=='closed'});
+  const canViewAllGames = req => isInhousePublic(store.settings().availability) || viewer(req).administrator;
   const signedIn = (req, res, next) => {
     const id = requestAccountId(req);
     if (!id || Number(id) > 4294967294) return res.status(401).json({error: 'Sign in with Steam to queue'});
@@ -99,22 +102,21 @@ export function createInhouseRoutes({store, requireAdmin, playerName = (id, req)
   publicRoutes.get('/availability',endpoint((req,res)=>{
     const participation=store.participation(requestAccountId(req)),availability=store.settings().availability;
     const permissions = store.access.permissions(requestAccountId(req));
-    const canAccess=availability==='closed'?Boolean(participation.activeGameId):isAdmin(req)||availability==='open'||participation.hasHistory;
+    const canAccess=availability==='closed'?Boolean(participation.activeGameId):isAdmin(req)||isInhousePublic(availability)||participation.hasHistory;
     return res.json({...permissions,availability,activeGameId:participation.activeGameId,hasHistory:participation.hasHistory,canAccess,
-      canQueue: permissions.canQueue && (availability === 'open' || availability === 'admin_testing' && isAdmin(req))});
+      canQueue: permissions.canQueue && canJoinInhouseQueue(availability, isAdmin(req))});
   }));
   publicRoutes.use((req,res,next)=>{
     req.inhouseAdmin=isAdmin(req);
     const availability=store.settings().availability,participation=store.participation(requestAccountId(req));
     if(availability==='closed'&&!participation.activeGameId)return res.status(403).json({error:'Inhouses are closed'});
-    const open=availability==='open';
     // Existing players keep their game and postgame report when access closes.
     // Joining a private queue still always requires an administrator.
-    if(req.inhouseAdmin||open||!(req.method==='POST'&&req.path==='/queue')&&participation.hasHistory)return next();
+    if(req.inhouseAdmin||isInhousePublic(availability)||!(req.method==='POST'&&req.path==='/queue')&&participation.hasHistory)return next();
     return requireAdmin(req,res,()=>{req.inhouseAdmin=true;next();});
   });
   publicRoutes.get('/state', endpoint((req, res) => res.json({...visibleSnapshot(store.snapshot(),viewer(req)), access: store.access.permissions(requestAccountId(req))})));
-  publicRoutes.get('/queue', endpoint((req, res) => res.json(store.settings().availability!=='open'&&!viewer(req).administrator?{count:0,players:[]}:store.queueSummary())));
+  publicRoutes.get('/queue', endpoint((req, res) => res.json(canViewAllGames(req)?store.queueSummary():{count:0,players:[]})));
   function activityRoom(req) {
     const playerId = requestAccountId(req);
     if (req.query.gameId === undefined) return {gameId: null, playerId: playerId ? Number(playerId) : null};
@@ -130,10 +132,10 @@ export function createInhouseRoutes({store, requireAdmin, playerName = (id, req)
   publicRoutes.get('/activity/stream', endpoint((req, res) => activity.subscribe(req, res, {...activityRoom(req),administrator:viewer(req).administrator})));
   publicRoutes.get('/stream', endpoint((req, res) => stream.subscribe(req, res,viewer(req))));
   publicRoutes.get('/games', endpoint((req, res) => res.json({games: store.history(req.query.before === undefined ? undefined : positiveId(req.query.before, 'history cursor'),
-    store.settings().availability!=='open'&&!viewer(req).administrator?viewer(req).playerId:null)})));
+    canViewAllGames(req)?null:viewer(req).playerId)})));
   publicRoutes.get('/games/:id', endpoint((req, res) => {
     const id=positiveId(req.params.id);
-    if(store.settings().availability!=='open'&&!viewer(req).administrator)store.chatAccess(id,viewer(req).playerId);
+    if(!canViewAllGames(req))store.chatAccess(id,viewer(req).playerId);
     res.json({game:store.game(id)});
   }));
   publicRoutes.get('/me', signedIn, endpoint((req, res) => res.json({player: store.profile(req.inhousePlayerId, playerName(req.inhousePlayerId, req))})));
@@ -143,6 +145,7 @@ export function createInhouseRoutes({store, requireAdmin, playerName = (id, req)
   publicRoutes.delete('/queue', signedIn, endpoint((req, res) => res.json(store.leave(req.inhousePlayerId))));
   publicRoutes.post('/games/:id/ready', signedIn, endpoint((req, res) => res.json(store.ready(positiveId(req.params.id), req.inhousePlayerId))));
   publicRoutes.post('/games/:id/pick', signedIn, endpoint((req, res) => res.json(store.pick(positiveId(req.params.id), req.inhousePlayerId, req.body || {}))));
+  publicRoutes.post('/games/:id/draft-choice', signedIn, endpoint((req, res) => res.json(store.chooseDraft(positiveId(req.params.id), req.inhousePlayerId, req.body || {}))));
   publicRoutes.post('/games/:id/lobby-choice', signedIn, endpoint((req, res) => res.json(store.chooseLobby(positiveId(req.params.id), req.inhousePlayerId, req.body || {}))));
   publicRoutes.get('/games/:id/chat', signedIn, endpoint((req, res) => res.json(store.readChat(positiveId(req.params.id), req.inhousePlayerId))));
   publicRoutes.get('/games/:id/lobby', signedIn, endpoint((req, res) => res.json(store.lobbyDetails(positiveId(req.params.id), req.inhousePlayerId))));
@@ -151,8 +154,19 @@ export function createInhouseRoutes({store, requireAdmin, playerName = (id, req)
 
   // The application mounts this router behind checkAdmin, before the general
   // league/betting mutation hook. Inhouse actions never request betting refresh.
-  adminRoutes.get('/status', endpoint((req, res) => res.json({...store.snapshot(), audit: store.auditLog()})));
-  adminRoutes.get('/stream',endpoint((req,res)=>stream.subscribe(req,res,{administrator:true,management:true})));
+  adminRoutes.get('/status', endpoint((req, res) => res.json({...store.snapshot(), audit: store.auditLog(),
+    ...(restartWorker ? {workerRestart: {until: store.workerRestartUntil()}} : {})})));
+  adminRoutes.get('/stream',endpoint((req,res)=>stream.subscribe(req,res,{administrator:true,management:true,restartSupported:Boolean(restartWorker)})));
+  if (restartWorker) adminRoutes.post('/worker/restart', endpoint(async (req, res) => {
+    const actor = requestAccountId(req);
+    const until = store.requestWorkerRestart(actor);
+    try { await restartWorker(); }
+    catch (error) {
+      console.error('PM2 inhouse worker restart failed:', error.code || error.signal || 'internal');
+      fail('PM2 did not confirm the restart. Check the worker status before trying again.', 502);
+    }
+    res.json({restarted:true, until});
+  }));
   adminRoutes.put('/availability',endpoint((req,res)=>res.json(store.setAvailability(req.body||{},requestAccountId(req)))));
   adminRoutes.delete('/queue', endpoint((req, res) => res.json(store.clearQueue(requestAccountId(req)))));
   adminRoutes.post('/test', endpoint((req, res) => res.json(store.startAdminTest(requestAccountId(req),{playerCount:req.body?.playerCount ?? 2}))));

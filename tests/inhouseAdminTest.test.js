@@ -71,7 +71,7 @@ test('each saved format enforces its own identities and sides; normal games keep
 
 test('1v1 Elo uses each actual team average and the new column migrates old games as ten-player lobbies',()=>{
   const changes=ratingChanges([{playerId:1,side:'A',rating:1400,games:0},{playerId:2,side:'B',rating:1000,games:0}],'A');
-  assert.ok(Math.abs(changes[0].delta-48/11)<1e-8);assert.ok(Math.abs(changes[1].delta+48/11)<1e-8);
+  assert.ok(Math.abs(changes[0].delta-24/11)<1e-8);assert.ok(Math.abs(changes[1].delta+24/11)<1e-8);
   const f=inhouseFixture();
   try {
     f.ten();f.db.exec('ALTER TABLE InhouseGames DROP COLUMN PlayerCount');

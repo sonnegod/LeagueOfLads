@@ -1,5 +1,7 @@
 import express from 'express';
 import passport from 'passport';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 
 import { checkAdmin, checkHeadAdmin, getAdminForSteamId } from '../middleware/checkAdmin.js';
 import { isSiteManagerSteamId } from '../middleware/checkSiteManager.js';
@@ -49,7 +51,11 @@ dotenv.config();
 const router = express.Router();
 initializeSiteAnalytics(db.db);
 const inhouseStore = new InhouseStore(db.db);
+const restartInhouseWorker = process.platform === 'linux' && process.env.ENVIRONMENT !== 'DEV'
+  ? () => promisify(execFile)('pm2', ['restart', 'inhouse-worker'], {timeout:10_000})
+  : undefined;
 const inhouseRoutes = createInhouseRoutes({store: inhouseStore, requireAdmin: checkAdmin,
+  restartWorker: restartInhouseWorker,
   isAdmin:req=>Boolean(req.isAuthenticated?.()&&getAdminForSteamId(req.user?.id)),
   isOfficialTicket: id => Boolean(db.db.prepare('SELECT 1 FROM LeagueInfo WHERE LeagueId=? UNION SELECT 1 FROM LeagueSeasons WHERE ExternalLeagueId=? LIMIT 1').get(id, id)),
   playerName: (id, req) => db.db.prepare('SELECT PlayerName FROM PlayerInfo WHERE PlayerId=?').get(id)?.PlayerName || req.user?.displayName || `Player ${id}`});

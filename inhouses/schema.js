@@ -122,7 +122,16 @@ export function ensureInhouseSchema(db) {
     };
     add('InhouseSettings', 'GameMode', 'INTEGER NOT NULL DEFAULT 1 CHECK(GameMode IN (1,2))');
     add('InhouseSettings', 'ServerRegion', 'INTEGER NOT NULL DEFAULT 2');
-    add('InhouseSettings', 'Availability', "TEXT NOT NULL DEFAULT 'admin_testing' CHECK(Availability IN ('closed','admin_testing','open'))");
+    const availabilityColumn = name => `TEXT NOT NULL DEFAULT 'admin_testing' CHECK(${name} IN ('closed','admin_testing','visible','open'))`;
+    add('InhouseSettings', 'Availability', availabilityColumn('Availability'));
+    const settingsSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='InhouseSettings'").get().sql;
+    if (!settingsSql.includes("'visible'")) {
+      // Replace the existing column so its old CHECK accepts the fourth mode.
+      add('InhouseSettings', 'NewAvailability', availabilityColumn('NewAvailability'));
+      db.exec(`UPDATE InhouseSettings SET NewAvailability=Availability;
+        ALTER TABLE InhouseSettings DROP COLUMN Availability;
+        ALTER TABLE InhouseSettings RENAME COLUMN NewAvailability TO Availability;`);
+    }
     add('InhouseGames', 'BotId', 'INTEGER REFERENCES InhouseBots(BotId)');
     add('InhouseGames', 'GameMode', 'INTEGER NOT NULL DEFAULT 1');
     add('InhouseGames', 'ServerRegion', 'INTEGER NOT NULL DEFAULT 2');
@@ -135,6 +144,8 @@ export function ensureInhouseSchema(db) {
     add('InhouseGames', 'LobbyRadiantSide', "TEXT DEFAULT 'A' CHECK(LobbyRadiantSide IN ('A','B'))");
     add('InhouseGames', 'FirstPickSide', "TEXT CHECK(FirstPickSide IN ('A','B'))");
     add('InhouseGames', 'ChoiceCaptain', 'INTEGER');
+    add('InhouseGames', 'DraftCoinWinner', 'INTEGER');
+    add('InhouseGames', 'DraftFirstSide', "TEXT CHECK(DraftFirstSide IN ('A','B'))");
     add('InhouseGames', 'ChoiceTurn', 'INTEGER NOT NULL DEFAULT 2 CHECK(ChoiceTurn BETWEEN 0 AND 2)');
     add('InhouseGames', 'ChoiceDeadline', 'INTEGER');
     add('InhouseGames', 'LobbyJoinStartedAt', 'INTEGER');
@@ -142,6 +153,7 @@ export function ensureInhouseSchema(db) {
     add('InhouseGames', 'LobbyCleanupRequestedAt', 'INTEGER');
     add('InhouseMembers', 'ReinviteRequestedAt', 'INTEGER');
     add('InhouseMembers', 'ReinviteHandledAt', 'INTEGER');
+    add('InhouseWorker', 'RestartUntil', 'INTEGER NOT NULL DEFAULT 0');
     if (!db.pragma('table_info(InhouseGames)').some(column => column.name === 'PlayerCount')) {
       db.exec('ALTER TABLE InhouseGames ADD COLUMN PlayerCount INTEGER NOT NULL DEFAULT 10 CHECK(PlayerCount IN (1,2,10))');
     }

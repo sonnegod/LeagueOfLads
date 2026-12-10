@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {inhouseCalibration} from '../client/src/utils/inhouseDisplay.js';
 import {selectPlayers, bestTeams, captains, ratingChanges, autoPick, PICK_ORDER} from '../inhouses/model.js';
 
 const player = (id, roles = [1, 2, 3, 4, 5], extra = {}) => ({playerId: id, joinedAt: id, roles, offRole: false, rating: 1000, games: 0, ...extra});
@@ -45,20 +44,13 @@ test('automatic picks complete the full snake without making strict roles imposs
   assert.ok(bestTeams(players, 'preference', fixed, seeds));
 });
 
-test('calibration labels count down five rated games and disappear when complete', () => {
-  assert.equal(inhouseCalibration(0), 'Calibrating (5 Games Left)');
-  assert.equal(inhouseCalibration(1), 'Calibrating (4 Games Left)');
-  assert.equal(inhouseCalibration(4), 'Calibrating (1 Game Left)');
-  assert.equal(inhouseCalibration(5), null);
-  assert.equal(inhouseCalibration(8), null);
-});
-
-test('Elo uses opponent strength and each player’s own calibration count', () => {
-  const players = Array.from({length: 10}, (_, i) => ({...player(i + 1), side: i < 5 ? 'A' : 'B', games: i === 0 ? 5 : 4}));
+test('Elo uses the same adjustment factor from game one and accounts for team rating differences', () => {
+  const players = Array.from({length: 10}, (_, i) => ({...player(i + 1), side: i < 5 ? 'A' : 'B', games: i}));
   const changes = ratingChanges(players, 'A');
-  assert.equal(changes[0].delta, 12); assert.equal(changes[1].delta, 24); assert.equal(changes[9].delta, -24);
-  const favored = ratingChanges(players.map(p => ({...p, rating: p.side === 'A' ? 1400 : 1000})), 'A');
-  assert.ok(favored[0].delta < changes[0].delta);
+  for (const [i, change] of changes.entries()) assert.equal(change.delta, players[i].side === 'A' ? 12 : -12);
+  const uneven = players.map(p => ({...p, rating: p.side === 'A' ? 1400 : 1000}));
+  assert.ok(ratingChanges(uneven, 'A')[0].delta < 12);
+  assert.ok(ratingChanges(uneven, 'B').at(-1).delta > 12);
 });
 
 test('role-aware queue selection stays bounded for a large waiting room', () => {

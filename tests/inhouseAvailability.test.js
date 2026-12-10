@@ -8,8 +8,17 @@ import {inhouseFixture} from './helpers/inhouseFixture.js';
 
 const setMode=(store,availability)=>store.setAvailability({availability,version:store.settings().version},99);
 
+function availabilityFixture() {
+  const fixture = inhouseFixture();
+  fixture.db.exec(`CREATE TABLE Admins(AdminPlayerId INTEGER PRIMARY KEY, AdminPlayerName TEXT);
+    INSERT INTO Admins VALUES(99,'Admin');`);
+  const vouch = fixture.db.prepare('INSERT INTO InhouseVouches VALUES(?,?,99)');
+  for (const id of [...Array.from({length:20}, (_, index) => index + 1), 40]) vouch.run(id, fixture.clock());
+  return fixture;
+}
+
 test('availability defaults to admin testing; closing clears only waiting entries and existing games can still complete',()=>{
-  const f=inhouseFixture();
+  const f=availabilityFixture();
   try {
     assert.equal(f.store.settings().availability,'admin_testing');
     const id=f.ten();f.ready(id);f.join(11);
@@ -27,15 +36,33 @@ test('availability defaults to admin testing; closing clears only waiting entrie
   }finally{f.close();}
 });
 
-test('closing public access cannot requeue an old failed public ready check into private admin testing',()=>{
-  const f=inhouseFixture();
+for (const mode of ['admin_testing', 'visible']) test(`failed public ready checks cannot requeue players in ${mode}`,()=>{
+  const f=availabilityFixture();
   try {
     setMode(f.store,'open');const id=f.ten();f.store.ready(id,1);f.join(11);
-    setMode(f.store,'admin_testing');assert.equal(f.store.queueSummary().count,0);
+    setMode(f.store,mode);assert.equal(f.store.queueSummary().count,0);
     f.advance(60001);f.store.tick();
     assert.equal(f.store.game(id).status,'cancelled');assert.equal(f.store.queueSummary().count,0);
     assert.equal(f.db.prepare('SELECT COUNT(*) n FROM InhouseQueue').get().n,0);
   }finally{f.close();}
+});
+
+test('the availability migration preserves existing settings and accepts the new mode', () => {
+  const db = new Database(':memory:');
+  try {
+    db.exec(`CREATE TABLE InhouseSettings (
+      Id INTEGER PRIMARY KEY CHECK(Id=1), LeagueId INTEGER, QueueMode TEXT NOT NULL DEFAULT 'fifo',
+      DraftMode TEXT NOT NULL DEFAULT 'captain', LaunchMinutes INTEGER NOT NULL DEFAULT 15, Version INTEGER NOT NULL DEFAULT 1,
+      GameMode INTEGER NOT NULL DEFAULT 1, ServerRegion INTEGER NOT NULL DEFAULT 2,
+      Availability TEXT NOT NULL DEFAULT 'admin_testing' CHECK(Availability IN ('closed','admin_testing','open'))
+    );
+    INSERT INTO InhouseSettings VALUES(1,777,'preference','automatic',20,9,2,3,'open');`);
+    const before = db.prepare('SELECT * FROM InhouseSettings').get();
+    const store = new InhouseStore(db);
+    assert.deepEqual(db.prepare('SELECT * FROM InhouseSettings').get(), before);
+    setMode(store, 'visible');
+    assert.equal(new InhouseStore(db).settings().availability, 'visible');
+  } finally { db.close(); }
 });
 
 test('availability can be saved before ticket setup and rejects stale or invalid updates',()=>{
@@ -50,7 +77,7 @@ test('availability can be saved before ticket setup and rejects stale or invalid
 });
 
 test('closing blocks player endpoints and ends existing streams after their active game finishes; management stays accessible', {timeout:15000},async()=>{
-  const f=inhouseFixture();let server,routes;
+  const f=availabilityFixture();let server,routes;
   const abort=new AbortController();
   try {
     const admin=(req,res,next)=>req.user?.isAdmin?next():res.sendStatus(req.user?403:401);
@@ -83,6 +110,20 @@ test('closing blocks player endpoints and ends existing streams after their acti
     }
     const playerStream=await subscribe(1),observerStream=await subscribe(80),activity=await subscribe(1,'/inhouses/activity/stream','queue');
     assert.equal((await playerStream()).queue.length,1);await observerStream();await activity();
+    assert.equal((await change('visible')).status,200);
+    const publicStatus = await (await request('/inhouses/availability')).json();
+    assert.equal(publicStatus.canAccess,true);
+    assert.equal(publicStatus.canQueue,false);
+    assert.equal((await (await request('/inhouses/availability',99)).json()).canQueue,false);
+    const visible = await observerStream(data=>data.settings.availability==='visible');
+    assert.equal(visible.queue.length,0);
+    assert.equal(visible.leaderboard.length,11);
+    assert.deepEqual(visible.games.map(game=>game.id),[1]);
+    assert.equal((await activity(data=>data.availability==='visible')).count,0);
+    assert.equal((await request('/inhouses/games/1')).status,200);
+    assert.equal((await request('/inhouses/games/1/chat',80)).status,403);
+    for (const id of [1,99]) assert.equal((await request('/inhouses/queue',id,'POST',{roles:[1],offRole:true})).status,409);
+    assert.equal((await request('/admin/inhouses/test',99,'POST',{playerCount:1})).status,409);
     assert.equal((await change('admin_testing')).status,200);
     f.ten(11);f.ready(2);
     const narrowed=await playerStream(data=>data.settings.availability==='admin_testing'&&data.revision>=f.store.revision());

@@ -2,7 +2,7 @@ import {Link} from 'react-router-dom';
 import {useEffect, useState} from 'react';
 import {X} from 'lucide-react';
 import {inhouseRequest} from '../hooks/useInhouses';
-import {inhouseStatus, inhouseRating, inhouseRoles, inhouseCalibration} from '../utils/inhouseDisplay';
+import {inhouseStatus, inhouseRating, inhouseRoles} from '../utils/inhouseDisplay';
 const average = players => players.length ? inhouseRating(players.reduce((n, p) => n + p.rating, 0) / players.length) : '—';
 function BotLobbyDetails({game, now, busy, onReinvite}) {
   const [details, setDetails] = useState(null);
@@ -30,6 +30,30 @@ function BotLobbyDetails({game, now, busy, onReinvite}) {
     </div>}
   </>;
 }
+function CaptainDraftChoice({game, userId, busy, onChoose, seconds}) {
+  const choice = game.draftChoice;
+  const winner = game.players.find(player => player.playerId === choice.coinWinnerId);
+  const captain = game.players.find(player => player.playerId === choice.captainId);
+  const canChoose = Number(userId) === choice.captainId;
+  const labels = {
+    player_first: 'Pick players first',
+    player_second: 'Pick players second',
+    lobby_priority: 'Take first in-game choice',
+  };
+  const lobbyOptions = game.gameMode === 2 ? 'side or hero draft order' : 'Radiant or Dire';
+  return <section className="inhouse-lobby-choices" aria-label="Captain coin flip">
+    <h3>Captain coin flip</h3>
+    <p><strong>{winner?.name}</strong> won the flip.</p>
+    <p>{choice.step === 'priority'
+      ? `The winner can pick the player draft order now or choose ${lobbyOptions} first after the draft.`
+      : `${winner?.name} took first in-game choice. The other captain decides who picks players first.`}</p>
+    <p aria-live="polite"><strong>{canChoose ? 'Your choice' : `${captain?.name} is choosing`}</strong></p>
+    {canChoose && onChoose && <div className="inhouse-choice-actions">{choice.options.map(option =>
+      <button key={option} type="button" disabled={busy || seconds === 0}
+        onClick={() => onChoose(game.id, option, choice.step)}>{labels[option]}</button>)}</div>}
+  </section>;
+}
+
 function CaptainLobbyChoices({game,userId,busy,onChoose,seconds}) {
   const choices=game.lobbyChoices, captain=game.players.find(p=>p.playerId===choices.captainId);
   const first=game.players.find(p=>p.playerId===choices.firstCaptainId);
@@ -37,7 +61,7 @@ function CaptainLobbyChoices({game,userId,busy,onChoose,seconds}) {
   const labels={radiant:'Radiant',dire:'Dire',first_pick:'First pick',second_pick:'Second pick'};
   return <section className="inhouse-lobby-choices" aria-label="Captain lobby choices">
     <h3>Side and pick order</h3>
-    <p>{first?.name} won the first choice. {choices.turn===0
+    <p>{first?.name} has first lobby choice. {choices.turn===0
       ? game.gameMode===2 ? 'Choose your side or Captain’s Mode pick order; the other captain chooses the remaining category.' : 'Choose your side. All Pick has no Captain’s Mode pick order.'
       : `The remaining captain chooses ${choices.kind==='side'?'Radiant or Dire':'first or second pick'}.`}</p>
     <p aria-live="polite"><strong>{canChoose?'Your choice':`${captain?.name} is choosing`}</strong> · A choice is made automatically if the timer expires.</p>
@@ -46,10 +70,8 @@ function CaptainLobbyChoices({game,userId,busy,onChoose,seconds}) {
   </section>;
 }
 export function InhousePlayer({player, showResult = false}) {
-  const calibration = inhouseCalibration(player.games);
   return <div className="inhouse-player">
     <div className="inhouse-player-name"><Link to={`/player/${player.playerId}`}>{player.name}</Link>
-      {calibration && <small className="inhouse-calibration">{calibration}</small>}
       <small>{player.position ? `Pos ${player.position} · ` : ''}{inhouseRoles(player)}</small></div>
     <div className="inhouse-player-rating"><strong>{inhouseRating(showResult && player.ratingAfter != null ? player.ratingAfter : player.rating)}</strong>
       <small>{showResult && player.ratingBefore != null ? `Before: ${inhouseRating(player.ratingBefore)}` : `${player.games} games`}</small>
@@ -58,10 +80,10 @@ export function InhousePlayer({player, showResult = false}) {
   </div>;
 }
 
-export default function InhouseGameCard({game, userId, now, busy, onReady, onPick, onLobbyChoice, onReinvite, onDismiss, allowReadyPreview = false}) {
+export default function InhouseGameCard({game, userId, now, busy, onReady, onPick, onDraftChoice, onLobbyChoice, onReinvite, onDismiss, allowReadyPreview = false}) {
   const mine = game.players.find(p => String(p.playerId) === String(userId));
   if (game.status === 'ready' && !mine && !allowReadyPreview) return null;
-  const canPick = game.status === 'drafting' && Number(userId) === (game.turnSide === 'A' ? game.captainA : game.captainB);
+  const canPick = game.status === 'drafting' && game.turnSide && onPick && Number(userId) === (game.turnSide === 'A' ? game.captainA : game.captainB);
   const choosing=game.status==='awaiting_game'&&game.lobbyChoices?.pending;
   const deadline=choosing?game.lobbyChoices.deadline:game.botLaunchedAt?null:game.deadline;
   const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
@@ -91,10 +113,11 @@ export default function InhouseGameCard({game, userId, now, busy, onReady, onPic
             <strong className={mine.ratingDelta >= 0 ? 'inhouse-positive' : 'inhouse-negative'}>{mine.ratingDelta >= 0 ? '+' : ''}{Number(mine.ratingDelta).toFixed(1)} rating</strong>
           </div>}
         </> : <h3>Final ratings</h3>}
-        {game.rated===false&&<p>Unrated solo test. Your rating, calibration games and standings are unchanged.</p>}
+        {game.rated===false&&<p>This solo test is unrated.</p>}
         <p>Players have been released. Join the queue when you are ready for another game.</p>
       </section>}
-      {game.status === 'drafting' && <p aria-live="polite">Team {game.turnSide} picks next · Pick {game.turn + 1}/8{canPick ? ' · Your pick' : ''}</p>}
+      {game.draftChoice && <CaptainDraftChoice game={game} userId={userId} busy={busy} seconds={seconds} onChoose={onDraftChoice} />}
+      {game.status === 'drafting' && game.turnSide && <p aria-live="polite">Team {game.turnSide} picks next · Pick {game.turn + 1}/8{canPick ? ' · Your pick' : ''}</p>}
       {choosing && <CaptainLobbyChoices game={game} userId={userId} busy={busy} seconds={seconds} onChoose={onLobbyChoice} />}
       {game.status === 'awaiting_game' && !choosing && (game.botId
         ? mine ? <BotLobbyDetails game={game} now={now} busy={busy} onReinvite={onReinvite} /> : <p>Bot {game.botId} is preparing this lobby.</p>

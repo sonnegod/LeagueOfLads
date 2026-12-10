@@ -6,6 +6,7 @@ import InhouseGameCard from './InhouseGameCard';
 import {inhouseStatus, inhouseRoles, inhouseAuditSummary} from '../utils/inhouseDisplay';
 import {useAuth} from '../context/AuthContext';
 import InhouseAccessPanel from './InhouseAccessPanel';
+import {isInhouseQueueEnabled} from '../../../shared/inhouseAvailability.js';
 import '../pages/InhousesPage.css';
 
 export default function InhouseAdminPanel({section = 'settings'}) {
@@ -71,7 +72,7 @@ export default function InhouseAdminPanel({section = 'settings'}) {
     {section === 'games' && <>
       {state.queue.length===1&&<section className="inhouse-card"><h2>Solo production test</h2>
         <p className="inhouse-muted">Queue your own account, then test a real All Pick lobby using the configured inhouse ticket. Tests invitations, automatic start, result and release. Ratings and standings stay unchanged.</p>
-        <button type="button" disabled={busy||state.settings.availability==='closed'||String(state.queue[0].playerId)!==String(user?.accountId)||!state.settings.leagueId||!state.bots?.some(bot=>bot.status==='idle'&&!bot.gameId)}
+        <button type="button" disabled={busy||!isInhouseQueueEnabled(state.settings.availability)||String(state.queue[0].playerId)!==String(user?.accountId)||!state.settings.leagueId||!state.bots?.some(bot=>bot.status==='idle'&&!bot.gameId)}
           onClick={()=>run('/admin/inhouses/test','POST',{playerCount:1})}>Start 1-player test</button>
       </section>}
       <section className="inhouse-card"><header className="inhouse-card-heading"><h2>Waiting players</h2>

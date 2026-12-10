@@ -1,7 +1,8 @@
 import {useEffect, useRef, useState} from 'react';
-import {useInhouses, useInhouseNow} from '../hooks/useInhouses';
+import {inhouseRequest, useInhouses, useInhouseNow} from '../hooks/useInhouses';
 import {InhouseAdminContext, useInhouseAdmin} from '../hooks/useInhouseAdmin';
 import {inhouseAvailabilityLabels as availabilityLabels} from '../utils/inhouseDisplay';
+import {allInhouseBotsInactive, inhouseBotStatus} from '../../../shared/inhouseBotStatus.js';
 import '../pages/InhousesPage.css';
 
 export function InhouseAdminProvider({children}) {
@@ -34,7 +35,7 @@ export function InhouseAvailability() {
           {!settings && <option value="">Loading…</option>}
           {Object.entries(availabilityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
-        <p>Controls who can view and join inhouses. Closing or switching to admin testing clears the waiting queue; reserved games continue.</p>
+        <p>Visible, queue closed lets everyone browse. Changing to any mode other than Open releases waiting players. Reserved games continue.</p>
         <button type="submit" disabled={!settings || busy || mode === settings.availability}>Apply availability</button>
         {saved && <span role="status">Availability saved.</span>}
       </form>
@@ -46,10 +47,29 @@ export function InhouseAvailability() {
 export function InhouseWorkerStatus() {
   const {state, busy, refresh, setError, connected} = useInhouseAdmin();
   const now = useInhouseNow(state?.serverNow);
+  const [restarting, setRestarting] = useState(false);
+  const [restartResult, setRestartResult] = useState(null);
   if (!state) return null;
   const healthy = state.worker.lastTick && now - state.worker.lastTick < 45000;
   const active = state.games.filter(game => !['completed', 'cancelled'].includes(game.status)).length;
-  const bots = state.bots || [];
+  const bots = (state.bots || []).map(bot => ({...bot, status: inhouseBotStatus(bot, now)}));
+  const canRestart = state.workerRestart && active === 0 && allInhouseBotsInactive(bots, now);
+  const cooldown = Math.max(0, Math.ceil(((state.workerRestart?.until ?? 0) - now) / 1000));
+
+  async function restart() {
+    setRestarting(true);
+    setRestartResult(null);
+    try {
+      await inhouseRequest('/admin/inhouses/worker/restart', {method:'POST', body:'{}'});
+      setRestartResult({message:'PM2 restarted the Inhouse worker.'});
+    } catch (error) {
+      setRestartResult({message:error.message, failed:true});
+    } finally {
+      await refresh().catch(error => setError(error.message));
+      setRestarting(false);
+    }
+  }
+
   return <aside className="inhouse-worker-sidebar" aria-label="Inhouse worker and bot status">
     <section className="inhouse-card inhouse-worker-status">
       <header className="inhouse-card-heading"><h2>Worker & bots</h2>
@@ -61,6 +81,12 @@ export function InhouseWorkerStatus() {
         {bot.gameId && <small>Inhouse #{bot.gameId}</small>}
         {bot.lastError && <small className="inhouse-control-error">{bot.lastError}</small>}
       </li>)}</ul>
+      {(canRestart || restarting || restartResult) && <div className="inhouse-worker-restart">
+        {(canRestart || restarting) && <button type="button" disabled={busy || restarting || cooldown > 0} onClick={restart}>
+          {restarting ? 'Restarting…' : cooldown > 0 ? `Retry in ${cooldown}s` : 'Restart Inhouse worker'}
+        </button>}
+        {restartResult && <p role={restartResult.failed ? 'alert' : 'status'} className={restartResult.failed ? 'inhouse-control-error' : 'inhouse-muted'}>{restartResult.message}</p>}
+      </div>}
       <details className="inhouse-worker-details"><summary>Connection details</summary>
         <p>{connected ? 'Live status updates' : 'Checking for updates'}</p>
         <p>Worker heartbeat: {state.worker.lastTick ? new Date(state.worker.lastTick).toLocaleString() : 'Not received'}</p>

@@ -69,14 +69,16 @@ the same configurable inhouse ticket.
    positions, and join the solo queue when availability permits.
 2. The server atomically reserves the selected players and an online bot. If
    every bot is busy or offline, players keep waiting in the queue.
-3. Players confirm the 60-second ready check. Teams are either automatically
-   balanced or chosen by the two captains using the configured draft rules.
-   After teams are formed, a randomly selected captain chooses Radiant/Dire or
-   first/second pick for the **Dota Captain's Mode hero draft**. The other
-   captain then chooses the remaining category; each choice has a 60-second
-   timer with automatic selection on expiry. The website player-draft order
-   stays unchanged. All Pick offers side choice only. The bot uses the saved
-   side/pick order when it prepares the Dota lobby.
+3. Players confirm the 60-second ready check. In captain draft, a coin flip
+   decides who chooses the website player draft order or claims first choice in
+   the Dota lobby. The other captain gets the remaining decision. The team
+   picked to go first opens the snake draft.
+   After teams are formed, the captain with first lobby choice chooses
+   Radiant/Dire or first/second pick for the **Dota Captain's Mode hero draft**.
+   The other captain chooses the remaining category. All Pick offers side
+   choice only. Automatically balanced games flip for first lobby choice after
+   forming teams. Each choice has a 60-second timer and an automatic selection
+   on expiry. The bot uses the saved choices when it prepares the Dota lobby.
 4. The bot creates a public, password-protected Dota lobby with the saved
    ticket, game mode and region, moves itself out of the playing teams, and
    invites the selected accounts using their Dota player IDs.
@@ -173,8 +175,7 @@ bot uses the configured region, creates a real **All Pick** lobby with the
 **configured inhouse ticket** (the bot needs league-admin access to that ticket),
 starts its join timer, invites your account and starts once you join your side.
 The worker records Dota's confirmed outcome, releases you, and leaves a postgame
-report on the site. Solo results are **unrated**: rating, wins/losses, calibration
-games and standings do not change, including after admin corrections. Rejoin
+report on the site. Solo results are **unrated** and do not count toward the standings, including after admin corrections. Rejoin
 manually when finished. The same start button is in Admin > Inhouses > Queue &
 Games; it can only start a solo test for the requesting admin's own queue entry.
 Global ticket/queue/game-mode settings stay unchanged. Existing tests retain
@@ -256,8 +257,8 @@ existing data; enabling solo tests transactionally updates the player-count
 constraint while retaining game IDs, chat, reservations and bot assignments.
 Existing daily database backups cover games and chat, but Steam authentication
 files stay separate. Inhouses are not imported into official league matches,
-Analytics or betting. Ratings start at 1,000 and use team-average Elo, K=48 for
-the first five calibration games, then K=24. No private MMR is used.
+Analytics or betting. Ratings start at 1,000 and use team-average Inhouse Elo with K=24 from the first rated game.
+Evenly rated teams gain or lose 12 points per player. The rating difference determines the adjustment in uneven matchups.
 
 ## Frontend and local verification
 

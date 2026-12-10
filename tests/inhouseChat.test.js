@@ -4,7 +4,7 @@ import express from 'express';
 import {InhouseStore} from '../inhouses/store.js';
 import {createInhouseRoutes} from '../routes/inhouseRoutes.js';
 import {createSiteApiHealth} from '../config/siteAnalytics.js';
-import {inhouseFixture, inhousePreviewAdmin} from './helpers/inhouseFixture.js';
+import {inhouseFixture, inhousePreviewAdmin, vouchTestPlayer} from './helpers/inhouseFixture.js';
 
 const message = (text = 'Hello lobby', clientId = 'message_0001') => ({text, clientId});
 
@@ -110,12 +110,14 @@ test('HTTP and SSE isolate lobby chat while public queue updates fan out immedia
     const reconnect = await subscribe(2, id); assert.deepEqual(await reconnect.next('chat'), saved);
     // A separate store has no local listeners, just like the independent worker.
     const workerStore = new InhouseStore(f.db, {clock: f.clock});
+    vouchTestPlayer(f.db, 21, f.clock());
     workerStore.join(21, {roles: [], offRole: true}, 'Worker player');
     const workerActivity = await publicView.next('queue');
     assert.equal(workerActivity.count, 1); assert.equal(workerActivity.totalPlayers, 21);
     assert.equal((await other.next('queue')).count, 1, 'Other lobby receives public queue, no private chat');
     assert.ok(other.received.filter(event => event.event === 'chat').every(event => event.data.messages.length === 0));
     assert.ok(publicView.received.every(event => event.event !== 'chat'));
+    vouchTestPlayer(f.db, 22, f.clock());
     f.store.join(22, {roles: [], offRole: true}, 'Local player');
     assert.equal((await publicView.next('queue')).count, 2);
     f.store.cancel(id, 'Done', 99);

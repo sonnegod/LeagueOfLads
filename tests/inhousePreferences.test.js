@@ -30,7 +30,7 @@ test('saving preferred role order acknowledges the popup and no-preference playe
     assert.deepEqual(saved.roles, [5, 4]); assert.equal(saved.preferencesPromptedAt, f.clock());
     assert.deepEqual(f.store.dismissPreferencesPrompt(1, 'One').roles, [5, 4]);
     assert.throws(() => f.store.preferences(1, {roles: [], offRole: false}, 'One'));
-    for (let id = 1; id <= 10; id++) f.store.join(id, {roles: [], offRole: true}, `Player ${id}`);
+    for (let id = 1; id <= 10; id++) f.join(id, {roles: [], offRole: true});
     f.ready(1);
     const game = f.store.game(1);
     assert.equal(game.status, 'awaiting_game');

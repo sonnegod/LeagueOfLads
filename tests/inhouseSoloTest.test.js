@@ -4,7 +4,7 @@ import Database from 'better-sqlite3';
 import express from 'express';
 import {InhouseStore} from '../inhouses/store.js';
 import {createInhouseRoutes} from '../routes/inhouseRoutes.js';
-import {inhouseFixture,inhousePreviewAdmin} from './helpers/inhouseFixture.js';
+import {inhouseFixture,inhousePreviewAdmin,vouchTestPlayer} from './helpers/inhouseFixture.js';
 import {inhouseBotFixture} from './helpers/inhouseBotFixture.js';
 
 test('solo testing is explicit, reserves only the requesting queued admin, and snapshots All Pick without changing normal settings',()=>{
@@ -115,6 +115,7 @@ test('upgrading the old player-count constraint preserves game records, chat, bo
     assert.equal(store.botStatus()[0].gameId,id);assert.equal(store.game(id).verification.status,'pending');
     assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE name='idx_InhouseGames_Status'").get());
     assert.equal(new InhouseStore(db,{clock:source.clock}).game(id).players.length,10);
+    vouchTestPlayer(db, 99, source.clock());
     store.cancel(id,'Finish migrated test',99);store.join(99,{roles:[1],offRole:true},'Admin');
     assert.equal(store.game(store.startAdminTest(99,{playerCount:1}).gameId).playerCount,1);
   }finally{db.close();source.close();}

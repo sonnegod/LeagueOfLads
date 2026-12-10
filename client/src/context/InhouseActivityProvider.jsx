@@ -3,6 +3,7 @@ import {useAuth} from './AuthContext';
 import {InhouseActivityContext} from './inhouseActivity';
 import {inhouseRequest} from '../hooks/useInhouses';
 import {useInhouseReadyAlert} from '../hooks/useInhouseReadyAlert';
+import {isInhousePublic} from '../../../shared/inhouseAvailability.js';
 
 function mergeChat(previous, next, ownerId) {
   const messages = previous?.inhouseId === next.inhouseId && previous.ownerId === ownerId ? previous.messages : [];
@@ -10,7 +11,7 @@ function mergeChat(previous, next, ownerId) {
     .sort((a, b) => a.id - b.id).slice(-100)};
 }
 
-const canAccess=(mode,admin,history,activeGameId)=>mode==='closed'?Boolean(activeGameId):Boolean(admin||mode==='open'||history||activeGameId);
+const canAccess=(mode,admin,history,activeGameId)=>mode==='closed'?Boolean(activeGameId):Boolean(admin||isInhousePublic(mode)||history||activeGameId);
 
 // The sidebar and current lobby share one connection. Only a participant's
 // current room is subscribed; queue-only viewers receive no chat messages.
@@ -18,7 +19,7 @@ export default function InhouseActivityProvider({children}) {
   const {user} = useAuth(), ownerId = String(user?.accountId || '');
   const [availabilityState,setAvailabilityState]=useState(null);
   const availability=availabilityState?.ownerId===ownerId?availabilityState:null;
-  const enabled = Boolean(availability?.availability==='open'||availability?.activeGameId||user?.isAdmin&&availability?.availability==='admin_testing');
+  const enabled = Boolean(isInhousePublic(availability?.availability)||availability?.activeGameId||user?.isAdmin&&availability?.availability==='admin_testing');
   const [queue, setQueue] = useState(null), [error, setError] = useState('');
   const [requested, setRequested] = useState(null), [chatState, setChatState] = useState(null);
   const [playerState, setPlayerState] = useState(null);

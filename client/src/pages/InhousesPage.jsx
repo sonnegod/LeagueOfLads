@@ -9,9 +9,16 @@ import InhouseRoleWelcome from '../components/InhouseRoleWelcome';
 import InhouseChat from '../components/InhouseChat';
 import InhouseAccessPanel from '../components/InhouseAccessPanel';
 import {useInhouseActivity} from '../context/inhouseActivity';
-import {inhouseStatus, inhouseRating, inhouseRoles, inhouseCalibration} from '../utils/inhouseDisplay';
+import {inhouseStatus, inhouseRating, inhouseRoles} from '../utils/inhouseDisplay';
 import {prepareInhouseReadySound} from '../utils/inhouseReadySound';
+import {canJoinInhouseQueue, isInhouseQueueEnabled} from '../../../shared/inhouseAvailability.js';
 import './InhousesPage.css';
+
+const queueNotices = {
+  closed: 'Inhouses are closed. Existing games can finish.',
+  admin_testing: 'Inhouses are open for admin testing.',
+  visible: 'The queue is closed. You can still view standings and game history.',
+};
 
 function QueuePanel({profile, queued, busy, configured, eligible, run, onSettings}) {
   const noticeId = useId(), locked = !eligible && !queued;
@@ -51,7 +58,7 @@ function Leaderboard({players}) {
             {label}{sort.key === key && <span aria-hidden="true">{sort.direction === 1 ? '↑' : '↓'}</span>}
           </button></th>)}
     </tr></thead><tbody>{filtered.slice(current * 20, current * 20 + 20).map(p => <tr key={p.playerId}>
-      <td><Link to={`/player/${p.playerId}`}>{p.name}</Link>{inhouseCalibration(p.games) && <small className="inhouse-calibration">{inhouseCalibration(p.games)}</small>}</td>
+      <td><Link to={`/player/${p.playerId}`}>{p.name}</Link></td>
       <td>{inhouseRating(p.rating)}</td><td>{p.games}</td><td>{p.wins}</td><td>{p.losses}</td><td>{p.games ? `${(100 * p.wins / p.games).toFixed(0)}%` : '—'}</td>
     </tr>)}</tbody></table></div>
     {!filtered.length && <p className="inhouse-muted">No players to show yet.</p>}
@@ -112,6 +119,9 @@ function InhousesContent() {
   const active = games.filter(g => !['completed', 'cancelled'].includes(g.status) && g.id !== selected?.id);
   const completed = games.filter(g => ['completed', 'cancelled'].includes(g.status));
   const stale = !state.worker.lastTick || now - state.worker.lastTick > 45000;
+  const mode = state.settings.availability;
+  const queueEnabled = isInhouseQueueEnabled(mode);
+  const canQueue = canJoinInhouseQueue(mode, user?.isAdmin) && Boolean(state.access?.canQueue);
   async function older() {
     setHistoryBusy(true);
     try {const result = await inhouseRequest(`/inhouses/games?before=${games.at(-1)?.id || Number.MAX_SAFE_INTEGER}`); setArchive(previous => [...previous, ...result.games]);}
@@ -124,6 +134,7 @@ function InhousesContent() {
     } : undefined}
     onReinvite={id => run(`/inhouses/games/${id}/reinvite`, 'POST')}
     onReady={id => run(`/inhouses/games/${id}/ready`, 'POST')}
+    onDraftChoice={(id, choice, step) => run(`/inhouses/games/${id}/draft-choice`, 'POST', {choice, step})}
     onLobbyChoice={(id,choice,turn)=>run(`/inhouses/games/${id}/lobby-choice`,'POST',{choice,turn})}
     onPick={(id, playerId, turn) => run(`/inhouses/games/${id}/pick`, 'POST', {playerId, turn})} />;
   return <div className="ui-page inhouses-page">
@@ -136,7 +147,7 @@ function InhousesContent() {
         onClick={() => changeTab(key)}>{label}</button>)}
     </div>
     </header>
-    {user && profile && state.access?.canQueue && activeTab !== 'management' && profile.playerId === Number(user.accountId) && !profile.preferencesPromptedAt && !mine &&
+    {user && profile && canQueue && activeTab !== 'management' && profile.playerId === Number(user.accountId) && !profile.preferencesPromptedAt && !mine &&
       <InhouseRoleWelcome key={user.accountId} profile={profile} run={run} busy={busy} />}
     {error && <p className="inhouse-notice is-error" role="alert">{error}</p>}
     {activeTab === 'management' ? <section role="tabpanel" id="inhouse-management-panel" aria-labelledby="inhouse-management-tab"><InhouseAccessPanel /></section>
@@ -157,21 +168,20 @@ function InhousesContent() {
         : <section className="inhouse-card"><h2>Player Settings</h2><p>Sign in to save your preferred positions.</p>
           <a className="inhouse-signin" href="/api/auth/steam?returnTo=/inhouses">Sign in with Steam</a></section>}
     </section> : <section role="tabpanel" id="inhouse-lobby-panel" aria-labelledby="inhouse-lobby-tab">
-    {!mine && !state.settings.leagueId ? <p className="inhouse-notice">Queueing opens once an admin configures the inhouse ticket.</p>
-      : stale && <p className="inhouse-notice">Automatic inhouse updates are delayed. An admin can check the worker.</p>}
-    {state.settings.availability!=='open'&&<p className="inhouse-notice">{state.settings.availability==='closed'
-      ? 'Inhouses are closed. Existing games can finish; new queues and tests are paused.'
-      : 'Admin testing only. Inhouses are not open to players yet.'}</p>}
+    {queueEnabled && !mine && !state.settings.leagueId ? <p className="inhouse-notice">Queueing opens once an admin configures the inhouse ticket.</p>
+      : stale && (queueEnabled || mine) && <p className="inhouse-notice">Automatic inhouse updates are delayed. An admin can check the worker.</p>}
+    {queueNotices[mode] && <p className="inhouse-notice">{queueNotices[mode]}</p>}
     {mine ? <div className="inhouse-focused-lobby">{card(mine)}
       <InhouseChat key={`${mine.id}:${user.accountId}`} gameId={mine.id} accountId={user.accountId} /></div> : <>
+    {selected && card(selected)}
+    {queueEnabled && <>
     <div className="inhouse-overview"><span><strong>{state.queue.length}</strong> waiting</span><span>{state.settings.queueMode === 'fifo' ? 'FIFO · roles informational' : 'Role preference'}</span>
       <span>{state.settings.draftMode === 'captain' ? 'Captain draft' : 'Automatic teams'}</span><span>{connected ? 'Live updates' : 'Checking for updates'}</span></div>
     {state.queue.length > 0 && !state.bots?.some(bot => bot.status === 'idle' && !bot.gameId) &&
       <p className="inhouse-muted">Waiting for an available lobby bot. Queued players keep their place.</p>}
-    {selected && card(selected)}
     <div className="inhouse-lobby-grid">
       {user && profile ? <QueuePanel profile={profile} queued={queued} busy={busy} eligible={Boolean(state.access?.canQueue)}
-        configured={Boolean(state.access?.canQueue)&&Boolean(state.settings.leagueId)&&state.settings.availability!=='closed'&&(state.settings.availability==='open'||user.isAdmin)} run={run} onSettings={() => changeTab('settings')} />
+        configured={canQueue && Boolean(state.settings.leagueId)} run={run} onSettings={() => changeTab('settings')} />
         : <section className="inhouse-card"><h2>Join an inhouse</h2><p>{loading || user ? 'Loading your preferences…' : 'Sign in to choose your positions and join the queue.'}</p>
           {!loading && !user && <a className="inhouse-signin" href="/api/auth/steam?returnTo=/inhouses">Sign in with Steam</a>}</section>}
       <section className="inhouse-card"><header className="inhouse-card-heading"><h2>Waiting room</h2><span>{state.queue.length}/10</span></header>
@@ -187,7 +197,7 @@ function InhousesContent() {
         {state.queue.length ? <ol className="inhouse-queue">{state.queue.map(p => <li key={p.playerId}><InhousePlayerRow player={p} /></li>)}</ol>
           : <p className="inhouse-muted">No players waiting. Start the next game.</p>}
         {user?.isAdmin && queued && state.queue.length === 1 && <div className="inhouse-actions">
-          <button type="button" disabled={busy || state.settings.availability==='closed'||!state.settings.leagueId || !state.bots?.some(bot=>bot.status==='idle'&&!bot.gameId)} onClick={()=>run('/admin/inhouses/test','POST',{playerCount:1})}>Start 1-player test</button>
+          <button type="button" disabled={busy || !state.settings.leagueId || !state.bots?.some(bot=>bot.status==='idle'&&!bot.gameId)} onClick={()=>run('/admin/inhouses/test','POST',{playerCount:1})}>Start 1-player test</button>
           <small className="inhouse-muted">Real bot-hosted All Pick game using the configured inhouse ticket. Tests the result and player release without changing ratings or standings.</small>
         </div>}
         {user?.isAdmin && state.queue.length === 2 && <div className="inhouse-actions">
@@ -196,6 +206,7 @@ function InhousesContent() {
         </div>}
       </section>
     </div>
+    </>}
     {active.map(card)}
     </>}
     </section>}

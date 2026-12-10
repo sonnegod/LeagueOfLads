@@ -1,6 +1,10 @@
 import Database from 'better-sqlite3';
 import {InhouseStore} from '../../inhouses/store.js';
 
+export function vouchTestPlayer(db, id, at) {
+  db.prepare('INSERT OR IGNORE INTO InhouseVouches VALUES(?,?,99)').run(id, at);
+}
+
 // Isolated stand-in for the production admin middleware; no real database.js.
 export function inhousePreviewAdmin(req, res, next) {
   if (!req.isAuthenticated?.() || !req.user) return res.status(401).json({error: 'Sign in required'});
@@ -20,6 +24,8 @@ export function inhouseFixture(options = {}) {
   for (let id = 1; id <= (options.bots ?? 5); id++) store.updateBot(id,
     {steamId: String(76561197960265728n + BigInt(1000 + id)), status: 'idle'});
   function join(id, body = {}) {
+    // Queue scenarios use players who already have permission to join.
+    vouchTestPlayer(db, id, clock());
     // Simulate the bot's completed-lobby cleanup before a later test game.
     for (const bot of options.bots === 0 ? [] : store.botStatus()) {
       if (bot.gameId && ['completed','cancelled'].includes(store.rawGame(bot.gameId).Status)) store.releaseBot(bot.id, bot.gameId);
@@ -39,6 +45,11 @@ export function inhouseFixture(options = {}) {
   }
   function ready(id) {
     for (const p of store.members(id)) store.ready(id, p.playerId);
+    const game = store.game(id);
+    if (game.draftChoice && !options.manualDraftChoices) {
+      const {captainId, step} = game.draftChoice;
+      store.chooseDraft(id, captainId, {step, choice:captainId === game.captainA ? 'player_first' : 'player_second'});
+    }
     return options.manualLobbyChoices ? store.game(id) : completeChoices(id);
   }
   function match(id, {matchId = 9001, winner = 'radiant', duration = 2400, reversed = false, ...rest} = {}) {

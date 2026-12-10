@@ -5,7 +5,7 @@ import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join as joinPath} from 'node:path';
 import {InhouseStore} from '../inhouses/store.js';
-import {inhouseFixture} from './helpers/inhouseFixture.js';
+import {inhouseFixture, vouchTestPlayer} from './helpers/inhouseFixture.js';
 
 test('initialization is additive, ticket is required, and invalid or stale settings roll back', () => {
   const db = new Database(':memory:');
@@ -110,7 +110,7 @@ test('linking checks all participants, ticket, team membership and time; reverse
     assert.equal(f.db.prepare('SELECT MAX(Games) n FROM InhousePlayers').get().n, 1);
     assert.equal(f.db.prepare('SELECT COUNT(*) n FROM InhouseQueue').get().n, 0);
     assert.throws(() => f.store.cancel(id, 'No', 99), /already ended/);
-    assert.equal(game.players.find(p => p.side === 'B').ratingDelta, 24);
+    assert.equal(game.players.find(p => p.side === 'B').ratingDelta, 12);
     f.join(1); assert.equal(f.store.queue().length, 1);
   } finally {f.close();}
 });
@@ -134,12 +134,18 @@ test('correcting an earlier resolved link replays subsequent ratings and keeps h
   try {
     const first = f.ten(); f.ready(first); const firstMatch = f.match(first);
     f.store.applyMatch(first, firstMatch);
+    // Simulate the factor saved on a game played under the old rating rules.
+    f.db.prepare('UPDATE InhouseMembers SET K=48 WHERE InhouseId=?').run(first);
+    f.store.reconcileRatings();
     f.advance(3600000);
     const second = f.ten(); f.ready(second); f.store.applyMatch(second, f.match(second, {matchId: 9002}));
     const before = f.store.game(second).players.map(p => p.ratingDelta), sides = f.store.game(first).players.map(p => p.side);
     f.store.applyMatch(first, {...firstMatch, matchId: 9003, winner: 'dire'}, {correction: true, actorId: 99, reason: 'Wrong game linked'});
     const after = f.store.game(second).players.map(p => p.ratingDelta);
     assert.notDeepEqual(after, before);
+    assert.deepEqual(f.db.prepare('SELECT InhouseId, K FROM InhouseMembers GROUP BY InhouseId, K ORDER BY InhouseId').all(),
+      [{InhouseId:first,K:48},{InhouseId:second,K:24}]);
+    assert.ok(f.store.game(first).players.every(p => Math.abs(p.ratingDelta) === 24));
     assert.deepEqual(f.store.game(first).players.map(p => p.side), sides);
     assert.equal(f.db.prepare('SELECT MIN(Games) n FROM InhousePlayers').get().n, 2);
     assert.equal(f.store.game(first).matchId, 9003);
@@ -155,7 +161,10 @@ test('reservations and deadlines persist across connections and cannot be claime
     a = new Database(path); const first = new InhouseStore(a);
     first.saveSettings({version: 1, leagueId: 777, queueMode: 'fifo', draftMode: 'captain', launchMinutes: 15}, 99);
     first.updateBot(1,{steamId:'76561197960266729',status:'idle'});
-    for (let id = 1; id <= 10; id++) first.join(id, {roles: [2], offRole: false}, `Player ${id}`);
+    for (let id = 1; id <= 10; id++) {
+      vouchTestPlayer(a, id, first.clock());
+      first.join(id, {roles: [2], offRole: false}, `Player ${id}`);
+    }
     const deadline = first.game(1).deadline;
     b = new Database(path); const second = new InhouseStore(b);
     assert.equal(second.game(1).deadline, deadline);
@@ -178,13 +187,13 @@ test('new games always require an online bot, including requests from older clie
   } finally {f.close();}
 });
 
-test('each player finishes calibration after exactly five rated games', () => {
+test('first and later rated games save the same adjustment factor', () => {
   const f = inhouseFixture();
   try {
-    for (let n = 1; n <= 6; n++) {
+    for (let n = 1; n <= 2; n++) {
       const id = f.ten(); f.ready(id);
       f.store.applyMatch(id, f.match(id, {matchId: 9000 + n}));
-      assert.equal(f.db.prepare('SELECT K FROM InhouseMembers WHERE InhouseId=? AND PlayerId=1').get(id).K, n <= 5 ? 48 : 24);
+      assert.equal(f.db.prepare('SELECT K FROM InhouseMembers WHERE InhouseId=? AND PlayerId=1').get(id).K, 24);
       assert.equal(f.db.prepare('SELECT Games FROM InhousePlayers WHERE PlayerId=1').get().Games, n);
       f.advance(3600000);
     }

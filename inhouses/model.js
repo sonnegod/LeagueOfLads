@@ -1,6 +1,9 @@
-import {INHOUSE_CALIBRATION_GAMES} from '../shared/inhouseRating.js';
-
 export const PICK_ORDER = ['A', 'B', 'B', 'A', 'A', 'B', 'B', 'A'];
+export function draftTurnSide(turn, firstSide = 'A') {
+  const side = PICK_ORDER[turn];
+  if (!side || firstSide !== 'B') return side;
+  return side === 'A' ? 'B' : 'A';
+}
 export const ROLES = [1, 2, 3, 4, 5];
 export const acceptedRoles = player => player.offRole ? ROLES : player.roles;
 const preferenceCost = (player, role) => {
@@ -41,7 +44,7 @@ export function selectPlayers(queue, mode) {
 
 export function captains(players) {
   const sorted = [...players].sort((a, b) => b.rating - a.rating || earlier(a, b));
-  // B is the highest-rated; the lower-rated captain A gets the first pick.
+  // B is the higher-rated captain. Pick order is decided separately.
   return {A: sorted[1].playerId, B: sorted[0].playerId};
 }
 
@@ -93,10 +96,10 @@ export function bestTeams(players, mode, fixed = {}, seeds = captains(players)) 
   return best;
 }
 
-export function autoPick(players, mode, fixed, turn, seeds) {
+export function autoPick(players, mode, fixed, turn, seeds, firstSide) {
   const completion = bestTeams(players, mode, fixed, seeds);
   if (!completion) return null;
-  const side = PICK_ORDER[turn];
+  const side = draftTurnSide(turn, firstSide);
   return [...players].filter(p => !fixed[p.playerId] && completion.sides[p.playerId] === side)
     .sort((a, b) => b.rating - a.rating || earlier(a, b))[0]?.playerId ?? null;
 }
@@ -108,7 +111,9 @@ export function ratingChanges(players, winner) {
   };
   const expectedA = 1 / (1 + 10 ** ((average('B') - average('A')) / 400));
   return players.map(p => {
-    const expected = p.side === 'A' ? expectedA : 1 - expectedA, k = p.games < INHOUSE_CALIBRATION_GAMES ? 48 : 24;
+    const expected = p.side === 'A' ? expectedA : 1 - expectedA;
+    // Only a replay of a previously rated game supplies the old adjustment factor.
+    const k = p.savedK ?? 24;
     const delta = k * ((p.side === winner ? 1 : 0) - expected);
     return {playerId: p.playerId, before: p.rating, after: p.rating + delta, delta, expected, k};
   });

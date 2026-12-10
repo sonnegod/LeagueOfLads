@@ -1,3 +1,15 @@
+export function draftChoices(game) {
+  if (game.Status !== 'drafting' || game.DraftCoinWinner == null || game.DraftFirstSide != null) return null;
+  const chooseOrder = game.ChoiceCaptain != null;
+  const otherCaptain = game.DraftCoinWinner === game.CaptainA ? game.CaptainB : game.CaptainA;
+  return {
+    step: chooseOrder ? 'player_order' : 'priority',
+    coinWinnerId: game.DraftCoinWinner,
+    captainId: chooseOrder ? otherCaptain : game.DraftCoinWinner,
+    options: chooseOrder ? ['player_first', 'player_second'] : ['player_first', 'player_second', 'lobby_priority'],
+  };
+}
+
 export function lobbyChoices(game) {
   const pending = game.ChoiceTurn < 2;
   const firstSide = game.ChoiceCaptain === game.CaptainA ? 'A' : 'B';
