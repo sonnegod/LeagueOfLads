@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {ensureMatchResultsSchema,hasTable,resultsChanged} from './matchResultsSchema.js';
-import {associateTrackedSeries,currentLeagueStage,stageForLeagueMatch} from './seriesLifecycle.js';
+import {associateTrackedSeries,stageForLeagueMatch} from './seriesLifecycle.js';
 import {fetchOpenDota} from './openDotaClient.js';
 import {importLeagueMatch,enrichLeagueMatch} from './importLeagueMatch.js';
 import {withSqliteBusyRetry} from './warehouseConnection.js';
@@ -12,9 +12,12 @@ export function observeLeagueMatches(db,leagueId,matches,now=new Date()) {
   return db.transaction(()=>{
     const active=hasTable(db,'LeagueInfo')?db.prepare('SELECT Active FROM LeagueInfo WHERE LeagueId=?').get(leagueId)?.Active:false;
     if(!active)return;
-    const seen=new Set(),stage=currentLeagueStage(db,leagueId);
+    const seen=new Set();
+    let playoffObserved=false;
     for(const m of matches) {
       if(!m.MatchId)continue;seen.add(m.MatchId);
+      const stage=stageForLeagueMatch(db,leagueId,m.MatchId);
+      if(stage==='p')playoffObserved=true;
       const previous=db.prepare('SELECT * FROM TrackedLeagueMatches WHERE MatchId=?').get(m.MatchId);
       db.prepare(`INSERT INTO TrackedLeagueMatches(MatchId,LeagueId,Stage,TeamRad,TeamDire,FirstSeenAt,LastSeenAt,StartedAt,WorkerEligible)
         VALUES(?,?,?,?,?,?,?,?,1) ON CONFLICT(MatchId) DO UPDATE SET LastSeenAt=excluded.LastSeenAt,MissingSince=NULL,
@@ -27,6 +30,11 @@ export function observeLeagueMatches(db,leagueId,matches,now=new Date()) {
         if(result.issue)db.prepare('UPDATE TrackedLeagueMatches SET LastError=? WHERE MatchId=?').run(result.issue,m.MatchId);
       }
       if(!previous||previous.MissingSince)resultsChanged(db);
+    }
+    if(playoffObserved&&hasTable(db,'PlayoffChallenges')) {
+      const lock=db.prepare('UPDATE PlayoffChallenges SET LockedAtUtc=MIN(ClosesAtUtc,?) WHERE LeagueId=? AND LockedAtUtc IS NULL')
+        .run(now.toISOString(),leagueId);
+      if(lock.changes)resultsChanged(db);
     }
     for(const row of db.prepare("SELECT * FROM TrackedLeagueMatches WHERE LeagueId=? AND ResultStatus='live'").all(leagueId)) {
       if(seen.has(row.MatchId))continue;

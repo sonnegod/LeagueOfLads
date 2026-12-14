@@ -65,6 +65,7 @@ export function savePlayoffBracket(db,leagueId,{bracketData,revision},audit=()=>
     const sources=playoffSources(bracket),ids=new Set(),entrants=new Map(current.result.map(team=>[team.TeamId,team]));
     const old=new Map(playoffMatches(current.playoffBracket).map(match=>[match.id,match]));
     const started=playoffMatches(current.playoffBracket).some(match=>playoffHasResult(match)||current.matchDetails[match.id]?.seriesId);
+    const challengePublished=hasTable(db,'PlayoffChallenges')&&db.prepare('SELECT 1 FROM PlayoffChallenges WHERE LeagueId=?').get(leagueId);
     for(const match of matches) {
       match.bestOf=playoffFormat(match);
       if(match.bracket==='grand'?![3,5].includes(match.bestOf):match.bestOf!==3)fail('Playoffs use BO3. Choose BO3 or BO5 for the grand final.');
@@ -76,7 +77,8 @@ export function savePlayoffBracket(db,leagueId,{bracketData,revision},audit=()=>
         if(sources.has(`${match.id}:${slot}`))continue;
         if(!teamId||ids.has(teamId)||!entrants.has(teamId)||entrants.get(teamId).Bracket!==match.bracket)fail('Assign each qualified team once in its upper or lower starting pool.');
         ids.add(teamId);
-        if(started&&teamId!==Number(old.get(match.id)?.[key]))fail('Starting teams cannot change after playoff play has begun.',409);
+        if(teamId!==Number(old.get(match.id)?.[key])&&(started||challengePublished))
+          fail(challengePublished?'Starting teams are fixed once the Bracket Challenge opens.':'Starting teams cannot change after playoff play has begun.',409);
       }
       match.team1Score=Number(match.team1Score||0);match.team2Score=Number(match.team2Score||0);
       if(!playoffResult(match).valid)fail(`Enter a valid BO${match.bestOf} score.`);

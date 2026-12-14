@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Link} from 'react-router-dom';
 import {generatePlayoffBracket,playoffMatches,playoffLabels,playoffFormat,playoffHasResult,playoffResult,resolvePlayoffProgression,suggestPlayoffSeeding} from '../../../shared/playoffBracket.js';
 import PlayoffBracketBoard from './PlayoffBracketBoard';
+import BracketChallengeAdmin from './BracketChallengeAdmin';
 
 async function request(path,options={}) {
   const response=await fetch(path,{cache:'no-store',...options});const data=await response.json();
@@ -65,6 +66,7 @@ export default function PlayoffBracketEditor() {
   },[attempt]);
   const teams=data?.result||[],matches=playoffMatches(bracket),labels=playoffLabels(bracket);
   const started=matches.some(match=>playoffHasResult(match)||data?.matchDetails?.[match.id]?.seriesId);
+  const seedingLocked=started||Boolean(data?.challenge);
   const selected=matches.find(match=>match.id===selectedId);
   function apply(matchId,changes) {
     const next=structuredClone(bracket),match=playoffMatches(next).find(item=>item.id===matchId);Object.assign(match,changes);
@@ -98,16 +100,18 @@ export default function PlayoffBracketEditor() {
     {newResults&&<p role="status" className="playoff-notice">New results are available. Your edits are kept; reload the latest bracket before saving if it has changed.</p>}
     {!data&&!error&&<p role="status">Loading playoff teams…</p>}
     {data&&!bracket&&<p className="playoff-empty">Qualified teams will appear here after group and tiebreaker results are finalized.</p>}
+    {data?.playoffBracket&&<BracketChallengeAdmin key={data.leagueId} data={data} started={started}
+      disabled={dirty||saving||Boolean(selected)||newResults} onChange={challenge=>setData(current=>({...current,challenge}))}/>}
     {bracket&&<>
       <details className="playoff-starting-teams" open={!data.playoffBracket}>
-        <summary>Starting teams <span>{assigned} / {teams.length} assigned{started?' · Seeding locked':''}</span></summary>
-        <div className="playoff-setup-content"><div className="playoff-panel-heading"><p>{started?'Seeding is fixed because playoff play has begun.':"Suggest matchups from the saved seed order, then select teams to swap starting slots."}</p>
-          <button type="button" disabled={started||saving} onClick={()=>{setBracket(suggestPlayoffSeeding(bracket,teams));setMessage('Suggested matchups filled. Review them before publishing.');}}>Suggest matchups</button></div>
+        <summary>Starting teams <span>{assigned} / {teams.length} assigned{seedingLocked?' · Seeding locked':''}</span></summary>
+        <div className="playoff-setup-content"><div className="playoff-panel-heading"><p>{seedingLocked?'The starting matchups are fixed.':"Suggest matchups from the saved seed order, then select teams to swap starting slots."}</p>
+          <button type="button" disabled={seedingLocked||saving} onClick={()=>{setBracket(suggestPlayoffSeeding(bracket,teams));setMessage('Suggested matchups filled. Review them before publishing.');}}>Suggest matchups</button></div>
           <div className="playoff-pools">{[['upper','Upper bracket'],['lower','Lower bracket']].map(([pool,title])=><section key={pool} className={`playoff-pool ${pool}`}><h4>{title} · {teams.filter(team=>team.Bracket===pool).length} teams</h4>
             {slots.filter(match=>match.bracket===pool).flatMap(match=>[1,2].map(slot=>{
               const team=teams.find(item=>item.TeamId===Number(match[`team${slot}Id`]));
               return <label className="playoff-starting-slot" key={`${match.id}:${slot}`}><span>{labels.get(match.id)} · {slot}</span>
-                <select aria-label={`${labels.get(match.id)} team ${slot}`} value={match[`team${slot}Id`]||''} disabled={started||saving} onChange={event=>assign(match.id,slot,event.target.value)}>
+                <select aria-label={`${labels.get(match.id)} team ${slot}`} value={match[`team${slot}Id`]||''} disabled={seedingLocked||saving} onChange={event=>assign(match.id,slot,event.target.value)}>
                   <option value="">Select team</option>{teams.filter(item=>item.Bracket===pool).map(item=><option key={item.TeamId} value={item.TeamId}>#{item.Seed} · {String(item.TeamName)}</option>)}</select>
                 {team&&<small>{sourceLabel(team)}</small>}</label>;
             }))}</section>)}</div>
