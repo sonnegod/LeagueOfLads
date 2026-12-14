@@ -19,7 +19,7 @@ export function createInhouseWorker(store, pool, {clock = Date.now, owner = rand
     store.tick();
     const report = pool.tick() || {};
     // The bot owns the join deadline after confirming its lobby is ready.
-    // Site maintenance advances only ready checks and captain choices/drafts.
+    // Site maintenance handles queue and ready checks, plus captain choices and drafts.
     const error = report.errors?.join(' ').slice(0,1000) || '';
     if (clock() >= nextHealth || report.lastSuccess > lastSuccess || error !== lastError) {
       store.mutate(() => store.db.prepare(`UPDATE InhouseWorker SET LastTick=?,

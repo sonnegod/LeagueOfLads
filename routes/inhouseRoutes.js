@@ -142,6 +142,7 @@ export function createInhouseRoutes({store, requireAdmin, restartWorker, playerN
   publicRoutes.put('/preferences', signedIn, endpoint((req, res) => res.json({player: store.preferences(req.inhousePlayerId, req.body || {}, playerName(req.inhousePlayerId, req))})));
   publicRoutes.post('/preferences/dismiss', signedIn, endpoint((req, res) => res.json({player: store.dismissPreferencesPrompt(req.inhousePlayerId, playerName(req.inhousePlayerId, req))})));
   publicRoutes.post('/queue', signedIn, endpoint((req, res) => res.json(store.join(req.inhousePlayerId, req.body || {}, playerName(req.inhousePlayerId, req)))));
+  publicRoutes.post('/queue/confirm', signedIn, endpoint((req, res) => res.json(store.confirmQueueCheck(req.inhousePlayerId, req.body?.deadline))));
   publicRoutes.delete('/queue', signedIn, endpoint((req, res) => res.json(store.leave(req.inhousePlayerId))));
   publicRoutes.post('/games/:id/ready', signedIn, endpoint((req, res) => res.json(store.ready(positiveId(req.params.id), req.inhousePlayerId))));
   publicRoutes.put('/games/:id/captain-volunteer', signedIn, endpoint((req, res) =>

@@ -3,6 +3,7 @@ import {useAuth} from './AuthContext';
 import {InhouseActivityContext} from './inhouseActivity';
 import {inhouseRequest} from '../hooks/useInhouses';
 import {useInhouseReadyAlert} from '../hooks/useInhouseReadyAlert';
+import InhouseQueueCheck from '../components/InhouseQueueCheck';
 import {isInhousePublic} from '../../../shared/inhouseAvailability.js';
 
 function mergeChat(previous, next, ownerId) {
@@ -109,7 +110,9 @@ export default function InhouseActivityProvider({children}) {
   }, [gameId, ownerId, enabled,user?.isAdmin]);
 
   const chat = enabled && chatState?.ownerId === ownerId && chatState.inhouseId === gameId ? chatState : null;
+  const queueCheckDeadline = ownActivity?.queueCheck?.deadline;
   return <InhouseActivityContext.Provider value={{availability,queue: enabled ? queue : null, error: enabled ? error : '', refresh, connected: enabled && connected, chat, watchChat, acceptChat}}>
     {children}
+    {queueCheckDeadline&&<InhouseQueueCheck key={`${ownerId}:${queueCheckDeadline}`} deadline={queueCheckDeadline} refresh={refresh}/>}
   </InhouseActivityContext.Provider>;
 }

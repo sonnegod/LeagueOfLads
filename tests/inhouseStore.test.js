@@ -48,6 +48,67 @@ test('ready timeout removes absent players and preserves original waiting priori
   } finally {f.close();}
 });
 
+test('queue checks recur every 30 minutes, preserve FIFO priority and expire after two minutes', () => {
+  const f = inhouseFixture();
+  try {
+    f.join(1);
+    f.advance(1);
+    f.join(2);
+    const original = f.store.queue()[0].joinedAt;
+    f.advance(30 * 60000 - 2);
+    f.store.tick();
+    assert.equal(f.store.playerActivity(1).queueCheck, undefined);
+    f.advance(1);
+    f.store.tick();
+    const {deadline} = f.store.playerActivity(1).queueCheck;
+    assert.equal(deadline, f.clock() + 120000);
+    assert.equal(f.store.playerActivity(2).queueCheck, undefined);
+    assert.throws(() => f.store.confirmQueueCheck(1, deadline + 1), /has ended/);
+    f.store.confirmQueueCheck(1, deadline);
+    assert.throws(() => f.store.confirmQueueCheck(1, deadline), /has ended/);
+    assert.deepEqual(f.store.queue().map(p => p.playerId), [1,2]);
+    assert.equal(f.store.queue()[0].joinedAt, original);
+    f.advance(1);
+    f.store.tick();
+    const secondPlayerDeadline = f.store.playerActivity(2).queueCheck.deadline;
+    f.setNow(secondPlayerDeadline);
+    assert.throws(() => f.store.confirmQueueCheck(2, secondPlayerDeadline), /has ended/);
+    f.store.tick();
+    assert.deepEqual(f.store.queue().map(p => p.playerId), [1]);
+    assert.deepEqual(f.store.auditLog().find(entry => entry.action === 'queue-check-expired').details.playerIds, [2]);
+    f.join(2);
+    f.setNow(original + 60 * 60000);
+    f.store.tick();
+    assert.equal(f.store.playerActivity(1).queueCheck.deadline, f.clock() + 120000);
+    assert.equal(f.store.playerActivity(2).queueCheck, undefined);
+  } finally {f.close();}
+});
+
+test('legacy waiting entries are scheduled and the match ready check supersedes a waiting check', () => {
+  const f = inhouseFixture();
+  try {
+    f.join(1);
+    f.db.prepare('UPDATE InhouseQueue SET NextCheckAt=NULL').run();
+    f.advance(3600000);
+    f.store.tick();
+    assert.equal(f.store.playerActivity(1).queueCheck, undefined);
+    f.advance(30 * 60000 + 1000);
+    f.store.tick();
+    const {deadline} = f.store.playerActivity(1).queueCheck;
+    assert.equal(deadline, f.clock() + 120000);
+    for (let id = 2; id <= 10; id++) f.join(id);
+    assert.throws(() => f.store.confirmQueueCheck(1, deadline), /has ended/);
+    const activity = f.store.playerActivity(1);
+    assert.equal(activity.queueCheck, undefined);
+    assert.equal(activity.readyCheck.gameId, 1);
+    f.store.ready(1, 1);
+    f.advance(120000);
+    f.store.tick();
+    assert.equal(f.store.playerActivity(1).queued, true);
+    assert.equal(f.store.playerActivity(1).queueCheck, undefined);
+  } finally {f.close();}
+});
+
 test('preference mode waits for coverage while FIFO allows free draft, and settings are snapshotted', () => {
   const f = inhouseFixture({queueMode: 'preference'});
   try {

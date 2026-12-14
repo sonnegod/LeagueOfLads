@@ -35,6 +35,7 @@ function QueuePanel({profile, queued, busy, configured, eligible, run, onSetting
       <strong>Vouch required</strong><p>Reach out to an admin or community manager to be vouched before joining the queue.</p>
     </div></div>}
     </div>
+    {queued&&<p className="inhouse-muted">Confirm every 30 minutes to keep your place in the queue.</p>}
     <div className="inhouse-actions"><button onClick={onSettings}>Player Settings</button></div>
   </section>;
 }

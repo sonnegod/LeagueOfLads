@@ -7,6 +7,8 @@ import {inhouseAvailabilityLabels, isInhouseQueueEnabled} from '../shared/inhous
 import {allInhouseBotsInactive, inhouseBotStatus} from '../shared/inhouseBotStatus.js';
 
 const CAPTAIN_VOLUNTEER_MS = 20_000;
+const QUEUE_CHECK_INTERVAL_MS = 30 * 60_000;
+const QUEUE_CHECK_GRACE_MS = 2 * 60_000;
 const isCaptainSelection = game => game.Status === 'drafting' && game.CaptainA == null && game.CaptainB == null;
 
 export function fail(message, status = 400) {throw Object.assign(new Error(message), {status});}
@@ -150,10 +152,36 @@ export class InhouseStore {
       if (!this.access.permissions(id).canQueue) fail('A community manager must vouch for you before you can queue', 403);
       if (this.db.prepare('SELECT 1 FROM InhouseQueue WHERE PlayerId=?').get(id)) fail('You are already queued or reserved for an inhouse', 409);
       this.setPreferences(id, body, name);
-      this.db.prepare('INSERT INTO InhouseQueue(PlayerId,JoinedAt) VALUES(?,?)').run(id, this.clock());
-      this.advance(this.clock());
+      const now = this.clock();
+      this.db.prepare('INSERT INTO InhouseQueue(PlayerId,JoinedAt,NextCheckAt) VALUES(?,?,?)')
+        .run(id, now, now + QUEUE_CHECK_INTERVAL_MS);
+      this.advance(now);
       return {ok: true};
     });
+  }
+  confirmQueueCheck(playerId, deadline) {
+    const expectedDeadline = positiveId(deadline, 'queue check deadline');
+    return this.mutate(() => {
+      const now = this.clock();
+      const confirmed = this.db.prepare(`UPDATE InhouseQueue SET NextCheckAt=?,QueueCheckDeadline=NULL
+        WHERE PlayerId=? AND InhouseId IS NULL AND QueueCheckDeadline=? AND QueueCheckDeadline>?`)
+        .run(now + QUEUE_CHECK_INTERVAL_MS, playerId, expectedDeadline, now);
+      if (!confirmed.changes) fail('This queue check has ended.', 409);
+      return {ok: true};
+    });
+  }
+  maintainQueueChecks(now) {
+    const expired = this.db.prepare(`DELETE FROM InhouseQueue
+      WHERE InhouseId IS NULL AND QueueCheckDeadline<=? RETURNING PlayerId`).all(now);
+    if (expired.length) this.audit('queue-check-expired', null, null, {playerIds: expired.map(row => row.PlayerId)});
+
+    // Existing entries start with a full check interval. Worker downtime does
+    // not eat into the response window for a check that has yet to appear.
+    this.db.prepare('UPDATE InhouseQueue SET NextCheckAt=? WHERE InhouseId IS NULL AND NextCheckAt IS NULL')
+      .run(now + QUEUE_CHECK_INTERVAL_MS);
+    this.db.prepare(`UPDATE InhouseQueue SET QueueCheckDeadline=?
+      WHERE InhouseId IS NULL AND NextCheckAt<=? AND QueueCheckDeadline IS NULL`)
+      .run(now + QUEUE_CHECK_GRACE_MS, now);
   }
   leave(playerId) {
     return this.mutate(() => {
@@ -181,13 +209,15 @@ export class InhouseStore {
     return {count: players.length, players};
   }
   playerActivity(playerId) {
-    const row = this.db.prepare(`SELECT q.InhouseId,g.Status,g.Deadline,m.Ready FROM InhouseQueue q
+    const row = this.db.prepare(`SELECT q.InhouseId,q.QueueCheckDeadline,g.Status,g.Deadline,m.Ready FROM InhouseQueue q
       LEFT JOIN InhouseGames g USING(InhouseId)
       LEFT JOIN InhouseMembers m ON m.InhouseId=q.InhouseId AND m.PlayerId=q.PlayerId
       WHERE q.PlayerId=?`).get(playerId ?? null);
-    return {queued: Boolean(row && !row.InhouseId), activeGameId:row?.InhouseId||null,
-      readyCheck: row?.Status === 'ready' && row.Ready === 0 && row.Deadline > this.clock()
-        ? {gameId: row.InhouseId, deadline: row.Deadline} : null};
+    const now = this.clock(), queued = Boolean(row && !row.InhouseId);
+    return {queued, activeGameId:row?.InhouseId||null,
+      readyCheck: row?.Status === 'ready' && row.Ready === 0 && row.Deadline > now
+        ? {gameId: row.InhouseId, deadline: row.Deadline} : null,
+      ...(queued && row.QueueCheckDeadline > now ? {queueCheck: {deadline: row.QueueCheckDeadline}} : {})};
   }
   activitySummary() {
     return this.db.transaction(() => {
@@ -436,6 +466,7 @@ export class InhouseStore {
   }
   startSelection(now) {
     this.access.pruneQueue();
+    this.maintainQueueChecks(now);
     const settings = this.settings();
     if (!settings.leagueId || !isInhouseQueueEnabled(settings.availability)) return;
     let queue = this.queue();
@@ -468,6 +499,8 @@ export class InhouseStore {
   startAdminTest(actorId, {playerCount = 2} = {}) {
     return this.mutate(() => {
       this.access.pruneQueue();
+      const now = this.clock();
+      this.maintainQueueChecks(now);
       const settings = this.settings();
       if (!isInhouseQueueEnabled(settings.availability)) fail('Reopen admin testing before starting a test.', 409);
       if (!settings.leagueId) fail('Configure the inhouse ticket before starting a test', 409);
@@ -475,7 +508,7 @@ export class InhouseStore {
       const players = this.queue();
       if (players.length !== playerCount) fail(`Exactly ${playerCount === 1 ? 'one player must' : 'two players must'} be waiting in the queue to start this test`, 409);
       if (playerCount === 1 && players[0].playerId !== Number(actorId)) fail('Join the queue yourself to start a solo admin test', 403);
-      return {gameId: this.reservePlayers(players, {...settings, ...(playerCount === 1 ? {gameMode:1} : {}),queueMode: 'fifo', draftMode: 'automatic'}, this.clock(), actorId)};
+      return {gameId: this.reservePlayers(players, {...settings, ...(playerCount === 1 ? {gameMode:1} : {}),queueMode: 'fifo', draftMode: 'automatic'}, now, actorId)};
     });
   }
   ready(id, playerId) {
@@ -622,7 +655,8 @@ export class InhouseStore {
     if (failedReady && isInhouseQueueEnabled(availability) && (availability === 'open' || g.QueueAvailability !== 'open')) {
       this.db.prepare(`DELETE FROM InhouseQueue WHERE InhouseId=? AND PlayerId IN
         (SELECT PlayerId FROM InhouseMembers WHERE InhouseId=? AND Ready=0)`).run(g.InhouseId, g.InhouseId);
-      this.db.prepare('UPDATE InhouseQueue SET InhouseId=NULL WHERE InhouseId=?').run(g.InhouseId);
+      this.db.prepare('UPDATE InhouseQueue SET InhouseId=NULL,NextCheckAt=?,QueueCheckDeadline=NULL WHERE InhouseId=?')
+        .run(this.clock() + QUEUE_CHECK_INTERVAL_MS, g.InhouseId);
       this.access.pruneQueue();
     } else this.db.prepare('DELETE FROM InhouseQueue WHERE InhouseId=?').run(g.InhouseId);
     this.audit('cancelled', actorId, g.InhouseId, {reason});

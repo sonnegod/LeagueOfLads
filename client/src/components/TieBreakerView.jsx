@@ -1,9 +1,10 @@
-import {useEffect,useId,useState} from 'react';
-import TieBreakerTable from './TieBreakerTable';
+import {useEffect,useState} from 'react';
+import TieBreakerTable,{TieBreakerMatrix} from './TieBreakerTable';
 import UpperBracketTable from './UpperBracketTable';
 import LowerBracketTable from './LowerBracketTable';
 import EliminatedBracketTable from './EliminatedBracketTable';
 import TiebreakerInfo from './TiebreakerInfo';
+import LeaderboardWorkspace from './LeaderboardWorkspace';
 import './TieBreakerView.css';
 
 function QualifierTables({upper=[],lower=[],eliminated=[]}) {
@@ -12,9 +13,49 @@ function QualifierTables({upper=[],lower=[],eliminated=[]}) {
   </div>;
 }
 
+function TiebreakerBoards({data,leagueId}) {
+  const pools=data.tiebreakerPools||[];
+  const hasPools=pools.length>0;
+  const boards=hasPools?pools:[{id:'legacy',name:'Tiebreaker standings',teams:data.tiebreakerTeams||[]}];
+  return <LeaderboardWorkspace items={boards} getId={pool=>pool.id}
+    renderCard={(pool,{headingId,compact,expanded,matrixId,toggle})=><>
+        <header className="leaderboard-group-heading">
+          <h3 id={headingId} className="tiebreaker-pool-title">
+            <span>{pool.name}</span>{hasPools&&<TiebreakerInfo pool={pool}/>}
+          </h3>
+          <div className="leaderboard-heading-actions">
+            <span className="leaderboard-team-count">{pool.teams.length} teams</span>
+            {pool.teams.length>1&&<button type="button" className="leaderboard-matrix-toggle" aria-expanded={expanded}
+              aria-controls={compact?matrixId:undefined} onClick={toggle}>
+              {expanded?'Hide H2H Matrix':'Show H2H Matrix'}
+            </button>}
+          </div>
+        </header>
+        {hasPools&&<div className="tiebreaker-rules">
+          <p>{[
+            `BO${pool.bestOf} round robin`,
+            pool.upper>0&&`Top ${pool.upper} to upper bracket`,
+            pool.lower>0&&`${pool.upper?'Next':'Top'} ${pool.lower} to lower bracket`,
+            pool.eliminated>0&&`${pool.eliminated} eliminated`,
+          ].filter(Boolean).join(' · ')}</p>
+          <p>{data.finalized?'Final results saved.':
+            `${pool.completedPairs??0} of ${pool.totalPairs??pool.teams.length*(pool.teams.length-1)/2} pairings completed. Qualification is confirmed when tiebreakers end.`}</p>
+          {!data.finalized&&pool.needsOrder&&!pool.problems?.length&&
+            <p>Equal results remain at a qualification cutoff. The final order needs admin confirmation.</p>}
+        </div>}
+        <TieBreakerTable teams={pool.teams} compact={compact}/>
+    </>}
+    renderMatrix={pool=><>
+      <div className="leaderboard-matrix-heading">
+        <div><span className="leaderboard-group-eyebrow">{pool.name}</span><h4>Head to head</h4></div>
+        <span>Columns match row numbers</span>
+      </div>
+      <TieBreakerMatrix teams={pool.teams} leagueId={leagueId} recordedMatches={pool.headToHead} name={pool.name}/>
+    </>}/>;
+}
+
 export default function TiebreakerView({leagueId}) {
-  const [result,setResult]=useState(null),[selected,setSelected]=useState(null);
-  const tabId=useId();
+  const [result,setResult]=useState(null);
   useEffect(()=>{
     const controller=new AbortController();let pending=false;
     async function load() {
@@ -31,39 +72,15 @@ export default function TiebreakerView({leagueId}) {
     return()=>{controller.abort();clearInterval(timer);};
   },[leagueId]);
   if(!result||result.leagueId!==leagueId)return <p>Loading tiebreakers...</p>;
-  const data=result.data,pools=data?.tiebreakerPools||[],pool=pools.find(pool=>pool.id===selected)||pools[0];
-  const activeIndex=pools.indexOf(pool);
-  const switchTab=event=>{
-    if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
-    event.preventDefault();
-    const index=event.key==='Home'?0:event.key==='End'?pools.length-1:
-      (activeIndex+(event.key==='ArrowRight'?1:-1)+pools.length)%pools.length;
-    setSelected(pools[index].id);
-    event.currentTarget.parentElement.querySelectorAll('[role="tab"]')[index]?.focus();
-  };
+  const data=result.data;
   return <div className="tiebreaker-view">
     {result.error&&<p role="alert">{result.error}</p>}
-    {data&&(pool?<>
-      <div className="ui-tabs tiebreaker-tabs" role="tablist" aria-label="Tiebreaker pools">
-        {pools.map((item,index)=><button key={item.id} type="button" className="ui-tab" role="tab"
-          id={`${tabId}-tab-${index}`} aria-controls={`${tabId}-panel-${index}`} aria-selected={item.id===pool.id}
-          tabIndex={item.id===pool.id?0:-1} onKeyDown={switchTab} onClick={()=>setSelected(item.id)}>{item.name}</button>)}
-      </div>
-      <section role="tabpanel" id={`${tabId}-panel-${activeIndex}`} aria-labelledby={`${tabId}-tab-${activeIndex}`}>
-        <h2 className="tiebreaker-pool-title">{pool.name}<TiebreakerInfo key={pool.id} pool={pool}/></h2>
-        <p>BO{pool.bestOf} round robin · Top {pool.upper} to upper bracket · Next {pool.lower} to lower bracket · {pool.eliminated} eliminated</p>
-        <p>{data.finalized?'Final results saved.':`${pool.completedPairs??0} of ${pool.totalPairs??pool.teams.length*(pool.teams.length-1)/2} pairings completed. Qualification is confirmed when tiebreakers end.`}</p>
-        {!data.finalized&&pool.needsOrder&&!pool.problems?.length&&<p>Equal results remain at a qualification cutoff. The final order needs admin confirmation.</p>}
-        <TieBreakerTable key={pool.id} teams={pool.teams} leagueId={leagueId} recordedMatches={pool.headToHead??null}/>
-        {data.finalized&&<QualifierTables upper={pool.teams.filter(team=>team.Qualification==='upper')}
-          lower={pool.teams.filter(team=>team.Qualification==='lower')} eliminated={pool.teams.filter(team=>team.Qualification==='eliminated')}/>}
-      </section>
-      <details className="tiebreaker-all-qualifiers"><summary>{data.finalized?'All final league qualifiers':'Direct qualifiers from groups'}</summary>
+    {data&&<>
+      <TiebreakerBoards key={leagueId} data={data} leagueId={leagueId}/>
+      <section className="tiebreaker-all-qualifiers">
+        {data.tiebreakerPools?.length>0&&<h2>{data.finalized?'All final league qualifiers':'Direct qualifiers from groups'}</h2>}
         <QualifierTables upper={data.upperBracketTeams} lower={data.lowerBracketTeams} eliminated={data.eliminatedTeams}/>
-      </details>
-    </>:<>
-      <TieBreakerTable teams={data.tiebreakerTeams||[]} leagueId={leagueId}/>
-      <QualifierTables upper={data.upperBracketTeams} lower={data.lowerBracketTeams} eliminated={data.eliminatedTeams}/>
-    </>)}
+      </section>
+    </>}
   </div>;
 }

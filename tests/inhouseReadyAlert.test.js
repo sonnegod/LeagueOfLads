@@ -84,6 +84,16 @@ test('ready alerts follow authenticated queue reservations, confirmation, cancel
     const selected = await subscribe(1), observer = await subscribe(99);
     assert.deepEqual(await selected.player(), {queued: true,activeGameId:null, readyCheck: null});
     assert.deepEqual(await observer.player(), {queued: false,activeGameId:null, readyCheck: null});
+    f.advance(30 * 60000);
+    f.store.tick();
+    const deadline = f.clock() + 120000;
+    assert.deepEqual((await selected.player()).queueCheck, {deadline});
+    assert.equal((await (await request('/activity?playerId=1', 99)).json()).player.queueCheck, undefined);
+    const confirm = id => fetch(base + '/queue/confirm', {method: 'POST', signal: abort.signal,
+      headers: {'x-test-user': String(id),'Content-Type': 'application/json'},body: JSON.stringify({deadline})});
+    assert.equal((await confirm(99)).status, 409);
+    assert.equal((await confirm(1)).status, 200);
+    assert.deepEqual(await selected.player(), {queued: true,activeGameId:null, readyCheck: null});
     for (let id = 2; id <= 10; id++) f.join(id);
     const gameId = f.store.rawGame(1).InhouseId;
     const alert = {queued: false,activeGameId:gameId, readyCheck: {gameId, deadline: f.clock() + 60000}};

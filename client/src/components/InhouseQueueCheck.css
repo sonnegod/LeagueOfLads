@@ -1,0 +1,26 @@
+.inhouse-queue-check {
+  position: fixed;
+  inset-inline-end: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 1000;
+  box-sizing: border-box;
+  width: min(340px, calc(100% - 32px));
+  padding: 16px;
+  border: 1px solid #60a5fa;
+  border-radius: 12px;
+  background: #0f172a;
+  color: #f1f5f9;
+  box-shadow: 0 12px 30px #02061780;
+}
+.inhouse-queue-check p { margin: 4px 0 0; font-size: .85rem; }
+.inhouse-queue-check-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.inhouse-queue-check button { min-height: 44px; }
+.inhouse-queue-check button:disabled { opacity: .55; cursor: default; }
+.inhouse-queue-check [role="alert"] { color: #fca5a5; }
