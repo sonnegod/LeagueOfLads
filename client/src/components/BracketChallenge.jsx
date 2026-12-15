@@ -17,11 +17,12 @@ async function request(url,options) {
   return data;
 }
 
-export default function BracketChallenge({leagueId,resultsRevision}) {
+export default function BracketChallenge({leagueId,resultsRevision,roundDueDates}) {
   const {user,loading}=useAuth();
   if(loading)return <p role="status">Loading Bracket Challenge…</p>;
   if(!leagueId)return <p className="playoff-empty">No Bracket Challenge is available.</p>;
-  return <Challenge key={`${leagueId}:${user?.accountId||'guest'}`} leagueId={leagueId} user={user} resultsRevision={resultsRevision}/>;
+  return <Challenge key={`${leagueId}:${user?.accountId||'guest'}`} leagueId={leagueId} user={user}
+    resultsRevision={resultsRevision} roundDueDates={roundDueDates}/>;
 }
 
 function PredictedSeries({bracket,match,label,actual,onPick,busy}) {
@@ -64,7 +65,7 @@ function PredictedSeries({bracket,match,label,actual,onPick,busy}) {
   </>;
 }
 
-function Challenge({leagueId,user,resultsRevision}) {
+function Challenge({leagueId,user,resultsRevision,roundDueDates}) {
   const [data,setData]=useState(null),[draft,setDraft]=useState(null),[entry,setEntry]=useState(null);
   const [view,setView]=useState('mine');
   const [busy,setBusy]=useState(false);
@@ -180,7 +181,7 @@ function Challenge({leagueId,user,resultsRevision}) {
           <h3>{viewing.name}{score&&` · Rank ${score.rank} · ${score.points} ${score.points===1?'point':'points'}`}</h3>
           {standings&&<button type="button" onClick={()=>switchView('standings')}>Back to standings</button>}
         </div>}
-        <PlayoffBracketBoard bracket={bracket} predictions={predictions}
+        <PlayoffBracketBoard bracket={bracket} predictions={predictions} roundDueDates={roundDueDates}
           summary={champion&&<span>Champion pick · <strong>{champion.name}</strong></span>}
           renderPrediction={(match,label)=><PredictedSeries bracket={bracket} match={match} label={label}
             onPick={editable?pick:null} busy={busy} actual={data.results?.[match.id]}/>}/>

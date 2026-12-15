@@ -11,6 +11,21 @@ const pathFields=['id','bracket','round','matchNum','winnerTo','winnerToSlot','l
 const shape=bracket=>playoffMatches(bracket).map(match=>pathFields.map(key=>match[key]??null));
 const samePair=(a,b,c,d)=>(a===c&&b===d)||(a===d&&b===c);
 
+function validateRoundDueDates(dates,bracket) {
+  if(dates==null)return {};
+  if(typeof dates!=='object'||Array.isArray(dates))fail('Provide valid playoff round dates.');
+  const roundKeys=new Set(['grand:1',...['upper','lower'].flatMap(kind=>
+    bracket[`${kind}Bracket`].map(round=>`${kind}:${round.round}`))]);
+  for(const [round,date] of Object.entries(dates)) {
+    if(!roundKeys.has(round))fail('Choose a round in the official playoff bracket.');
+    if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date.startsWith('0000')||
+      !Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date) {
+      fail('Choose a valid calendar date for each playoff round.');
+    }
+  }
+  return dates;
+}
+
 export function playoffEntrants(db,leagueId) {
   const aliases=hasTable(db,'LeagueTeamNames');
   const rows=db.prepare(`SELECT p.TeamId,${aliases?'COALESCE(n.DisplayName,t.TeamName)':'t.TeamName'} TeamName,p.Seed,p.Bracket,
@@ -62,6 +77,9 @@ export function savePlayoffBracket(db,leagueId,{bracketData,revision},audit=()=>
     if(!matches.length||matches.length>256||bracket.grandFinals.length!==1)fail('Provide one grand final and a supported bracket structure.');
     const template=current.playoffBracket||generatePlayoffBracket(current.result);
     if(JSON.stringify(shape(bracket))!==JSON.stringify(shape(template)))fail('Match paths cannot change after the bracket is generated.');
+    const dueDates=validateRoundDueDates(bracket.roundDueDates??current.playoffBracket?.roundDueDates,template);
+    if(Object.keys(dueDates).length)bracket.roundDueDates=dueDates;
+    else delete bracket.roundDueDates;
     const sources=playoffSources(bracket),ids=new Set(),entrants=new Map(current.result.map(team=>[team.TeamId,team]));
     const old=new Map(playoffMatches(current.playoffBracket).map(match=>[match.id,match]));
     const started=playoffMatches(current.playoffBracket).some(match=>playoffHasResult(match)||current.matchDetails[match.id]?.seriesId);

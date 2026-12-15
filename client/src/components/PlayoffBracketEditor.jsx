@@ -82,6 +82,16 @@ export default function PlayoffBracketEditor() {
     put(match,slot,id);const resolved=resolvePlayoffProgression(next);
     if(resolved.errors.length)return setError(resolved.errors[0]);setBracket(resolved.bracket);setMessage('');
   }
+  function changeDueDate(round,date) {
+    setBracket(previous=>{
+      const roundDueDates={...previous.roundDueDates};
+      if(date)roundDueDates[round]=date;
+      else delete roundDueDates[round];
+      return {...previous,roundDueDates};
+    });
+    setMessage('');
+    setError('');
+  }
   async function save() {
     generation.current++;setSaving(true);setError('');setMessage('');
     try {
@@ -119,7 +129,8 @@ export default function PlayoffBracketEditor() {
       </details>
       <div className={`playoff-editor-layout${selected?' has-selection':''}`}>
         {selected&&<MatchEditor key={selected.id} match={selected} detail={data.matchDetails?.[selected.id]} label={labels.get(selected.id)} onApply={apply} onClose={()=>setSelectedId(null)}/>}
-        <PlayoffBracketBoard bracket={bracket} matchDetails={data.matchDetails} onSelect={saving?undefined:setSelectedId} selectedId={selectedId}/>
+        <PlayoffBracketBoard bracket={bracket} matchDetails={data.matchDetails} onSelect={saving?undefined:setSelectedId}
+          onDueDateChange={saving?undefined:changeDueDate} selectedId={selectedId}/>
       </div>
     </>}
   </div>;

@@ -66,6 +66,33 @@ test('stale saves retain newer results and downstream played matches block earli
   }finally{f.close();}
 });
 
+test('round due dates are optional, validated, and can be edited or cleared after play starts',()=>{
+  const f=fixture();try {
+    const first=f.save(f.bracket);
+    assert.equal(first.playoffBracket.roundDueDates,undefined);
+    const dates={'upper:1':'2026-12-22','lower:1':'2026-12-23','grand:1':'2027-01-05'};
+    const bracket=first.playoffBracket;
+    bracket.roundDueDates=dates;
+    f.save(bracket);
+    assert.deepEqual(readPlayoffBracket(f.db,100).playoffBracket.roundDueDates,dates);
+    for(const invalid of [
+      {'upper:1':'2026-02-29'},
+      {'upper:1':'2026-12-22T00:00:00Z'},
+      {'upper:99':'2026-12-22'},
+    ]) {
+      assert.throws(()=>f.save({...bracket,roundDueDates:invalid}),/valid calendar date|round in the official/);
+    }
+    const started=readPlayoffBracket(f.db,100).playoffBracket;
+    started.upperBracket[0].matches[0].team1Score=1;
+    f.save(started);
+    const edited=f.save({...started,roundDueDates:{'lower:1':'2026-12-24'}});
+    assert.deepEqual(edited.playoffBracket.roundDueDates,{'lower:1':'2026-12-24'});
+    assert.equal(edited.playoffBracket.upperBracket[0].matches[0].team1Score,1);
+    f.save({...edited.playoffBracket,roundDueDates:{}});
+    assert.equal(readPlayoffBracket(f.db,100).playoffBracket.roundDueDates,undefined);
+  }finally{f.close();}
+});
+
 test('recorded live series show actual progress and reject manual score edits',()=>{
   const f=fixture();try {
     const current=f.save(f.bracket),match=current.playoffBracket.upperBracket[0].matches[0];
@@ -103,10 +130,12 @@ test('playoff endpoints retain admin authentication and public responses expose 
     assert.equal((await fetch(url+'/admin/playoffBracket')).status,403);
     assert.equal((await fetch(url+'/admin/saveBracket',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,403);
     const initial=await(await fetch(url+'/admin/playoffBracket',{headers:{'x-admin':'yes'}})).json();
+    f.bracket.roundDueDates={'upper:1':'2026-12-22'};
     const saved=await fetch(url+'/admin/saveBracket',{method:'POST',headers:{'Content-Type':'application/json','x-admin':'yes'},body:JSON.stringify({bracketData:f.bracket,revision:initial.revision})});
     assert.equal(saved.status,200);
     const publicData=await(await fetch(url+'/getCurrentBracket?leagueId=100')).json();
     assert.deepEqual(Object.keys(publicData).sort(),['matchDetails','playoffBracket']);
+    assert.deepEqual(publicData.playoffBracket.roundDueDates,{'upper:1':'2026-12-22'});
     assert.equal((await fetch(url+'/getCurrentBracket?leagueId=invalid')).status,400);
   }finally{server?.closeAllConnections();if(server)await new Promise(resolve=>server.close(resolve));f.close();}
 });

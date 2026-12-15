@@ -1,9 +1,35 @@
 import {useState} from 'react';
 import {Link} from 'react-router-dom';
+import {CalendarDays} from 'lucide-react';
 import {playoffMatches,playoffLabels,playoffResult,playoffSlotLabel,playoffFormat} from '../../../shared/playoffBracket.js';
 import './CurrentPlayoffBracketView.css';
 
 const kickoff=value=>value?new Date(value).toLocaleString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):null;
+const dueDateFormat=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+
+function RoundHeader({title,context,summary,dueDate,onDueDateChange}) {
+  function openCalendar(event) {
+    const input=event.currentTarget;
+    if(typeof input.showPicker!=='function')return;
+    try {input.showPicker();}catch {input.focus();}
+  }
+  return <header>
+    <div className="playoff-round-title">
+      <h4>{title}{dueDate&&<> <span aria-hidden="true">-</span> <time className="playoff-round-due" dateTime={dueDate}>
+        Due by {dueDateFormat.format(new Date(dueDate))}
+      </time></>}</h4>
+      {onDueDateChange&&<div className="playoff-round-date">
+        <CalendarDays size={15} aria-hidden="true"/>
+        <input type="date" aria-label={`Due date for ${context}`} title={`Due date for ${context}`}
+          min="0001-01-01" max="9999-12-31" value={dueDate??''}
+          onClick={openCalendar} onKeyDown={event=>{if(event.key==='Enter')openCalendar(event);}}
+          onChange={event=>onDueDateChange(event.target.value)}/>
+      </div>}
+    </div>
+    <span>{summary}</span>
+  </header>;
+}
+
 function OfficialSeries({game,result,bracket,label,onSelect}) {
   const status=game.seriesStatus==='needs_review'||!result.valid?'Needs review':game.live?'Live':result.complete?'Complete'
     :game.seriesStatus==='closed'?'Closed · incomplete':game.seriesStatus==='needs_format'?'Set format':result.a||result.b?'In progress':!game.team1Id||!game.team2Id?'Awaiting teams':game.kickoff?'Scheduled':'Ready';
@@ -40,7 +66,8 @@ function MatchCard({match,bracket,detail={},labels,onSelect,selected,related,dim
   </article>;
 }
 
-export default function PlayoffBracketBoard({bracket,matchDetails={},onSelect,selectedId,predictions,renderPrediction,summary}) {
+export default function PlayoffBracketBoard({bracket,matchDetails={},onSelect,selectedId,predictions,renderPrediction,summary,
+  roundDueDates=bracket.roundDueDates,onDueDateChange}) {
   const [search,setSearch]=useState(''),[hovered,setHovered]=useState(null);
   const matches=playoffMatches(bracket),labels=playoffLabels(bracket),focus=selectedId||hovered;
   const focused=matches.find(match=>match.id===focus);
@@ -57,17 +84,26 @@ export default function PlayoffBracketBoard({bracket,matchDetails={},onSelect,se
       {prediction&&renderPrediction(prediction,labels.get(match.id))}
     </MatchCard>;
   }
+  function header(key,title,context,summary) {
+    return <RoundHeader title={title} context={context} summary={summary} dueDate={roundDueDates?.[key]}
+      onDueDateChange={onDueDateChange?date=>onDueDateChange(key,date):undefined}/>;
+  }
   function rounds(items,kind) {
     const max=Math.max(1,...items.map(round=>round.matches.length));
-    return <div className={`playoff-rounds-scroll playoff-${kind}`} tabIndex={0} aria-label={`${kind==='upper'?'Upper':'Lower'} bracket rounds`}>
+    const name=kind==='upper'?'Upper':'Lower';
+    return <div className={`playoff-rounds-scroll playoff-${kind}`} tabIndex={0} aria-label={`${name} bracket rounds`}>
       <div className="playoff-rounds">
         {items.map((round,index)=><section className="playoff-round" key={round.round}>
-          <header><h4>{index===items.length-1?`${kind==='upper'?'Upper':'Lower'} final`:`Round ${round.round}`}</h4><span>{round.matches.length} series</span></header>
+          {header(`${kind}:${round.round}`,index===items.length-1?`${name} final`:`Round ${round.round}`,
+            `${name.toLowerCase()} bracket round ${round.round}`,`${round.matches.length} series`)}
           <div className="playoff-round-matches" style={{gridTemplateRows:`repeat(${max}, minmax(208px, 1fr))`}}>
             {round.matches.map((match,i)=><div className="playoff-match-slot" key={match.id} style={{gridRow:`${Math.floor(i*max/round.matches.length)+1} / ${Math.floor((i+1)*max/round.matches.length)+1}`}}>{card(match)}</div>)}
           </div>
         </section>)}
-        {kind==='upper'&&<section className="playoff-round playoff-final"><header><h4>Grand final</h4><span>Championship</span></header><div className="playoff-final-match">{bracket.grandFinals.map(card)}</div></section>}
+        {kind==='upper'&&<section className="playoff-round playoff-final">
+          {header('grand:1','Grand final','the grand final','Championship')}
+          <div className="playoff-final-match">{bracket.grandFinals.map(card)}</div>
+        </section>}
       </div>
     </div>;
   }

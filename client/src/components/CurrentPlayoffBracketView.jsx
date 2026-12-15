@@ -19,7 +19,7 @@ export default function CurrentPlayoffBracketView({leagueId}) {
       <button type="button" className="ui-tab" aria-pressed={view==='official'} onClick={()=>setView('official')}>Official bracket</button>
       <button type="button" className="ui-tab" aria-pressed={view==='challenge'} onClick={()=>setView('challenge')}>Bracket Challenge</button>
     </div>
-    {view==='challenge'?<BracketChallenge leagueId={leagueId} resultsRevision={revision}/>:<>
+    {view==='challenge'?<BracketChallenge leagueId={leagueId} resultsRevision={revision} roundDueDates={data?.playoffBracket?.roundDueDates}/>:<>
     {error&&<p role="alert" className="playoff-error">{error}</p>}
     {!data&&!error&&<p role="status">Loading playoffs…</p>}
     {data?.playoffBracket?<PlayoffBracketBoard bracket={data.playoffBracket} matchDetails={data.matchDetails}/>
