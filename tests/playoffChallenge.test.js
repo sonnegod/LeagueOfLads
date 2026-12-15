@@ -5,18 +5,19 @@ import {playoffFixture} from './helpers/playoffFixture.js';
 import {createPlayoffRouter} from '../routes/playoffRoutes.js';
 import {playoffMatches,resolvePlayoffProgression} from '../shared/playoffBracket.js';
 import {challengeResults,challengeScore,projectChallengePicks,snapshotChallengeBracket} from '../shared/bracketChallenge.js';
-import {ensureBracketChallengeSchema,publishBracketChallenge,readBracketChallenge,saveBracketChallengeEntry} from '../config/bracketChallengeStore.js';
+import {closeBracketChallenge,ensureBracketChallengeSchema,publishBracketChallenge,readBracketChallenge,saveBracketChallengeEntry} from '../config/bracketChallengeStore.js';
 import {observeLeagueMatches} from '../config/matchResults.js';
 import {readPlayoffBracket} from '../config/playoffBracketAdmin.js';
+import {ScheduleStore} from '../betting/scheduleStore.js';
 
-const opening='2026-12-11T17:00:00.000Z',deadline='2026-12-11T18:00',closing='2026-12-11T23:00:00.000Z';
+const opening='2026-12-11T17:00:00.000Z',closing='2026-12-11T23:00:00.000Z';
 const audit=()=>{};
 function challengeFixture(t) {
   const f=playoffFixture();
   t.after(f.close);
   ensureBracketChallengeSchema(f.db);
   const official=f.save(f.bracket);
-  const open=(localDeadline=deadline)=>publishBracketChallenge(f.db,100,{localDeadline,revision:official.revision},audit,()=>new Date(opening));
+  const open=()=>publishBracketChallenge(f.db,100,{revision:official.revision},audit,()=>new Date(opening));
   const read=(playerId,now=opening)=>readBracketChallenge(f.db,100,playerId,null,new Date(now));
   const save=(playerId,picks,revision=0,now=opening)=>saveBracketChallengeEntry(f.db,100,playerId,`Player ${playerId}`,{picks,revision},()=>new Date(now));
   return {...f,official,open,read,saveEntry:save};
@@ -59,11 +60,10 @@ test('a winner scores in the same slot despite a different predicted opponent an
   assert.equal(challengeResults(official,{[final]:{seriesStatus:'needs_review'}})[final],undefined);
 });
 
-test('deadline uses Eastern time, entry revisions guard concurrent updates, ranks tie, and corrections rescore',t=>{
+test('manual close protects privacy, prevents further edits and publishes tied standings that can rescore',t=>{
   const f=challengeFixture(t);
   assert.equal(f.read(1001).challenge,null);
-  assert.throws(()=>f.open('2027-03-14T02:30'),/unambiguous Eastern/);
-  assert.equal(f.open().challenge.closesAt,closing);
+  assert.deepEqual(f.open().challenge,{publishedAt:opening,lockedAt:null});
   const swapped=structuredClone(f.official.playoffBracket);
   const first=swapped.upperBracket[0].matches[0];
   [first.team1Id,first.team2Id]=[first.team2Id,first.team1Id];
@@ -77,9 +77,15 @@ test('deadline uses Eastern time, entry revisions guard concurrent updates, rank
   f.saveEntry(1001,{'ub-r1-m1':1,'ub-r1-m2':2},own.revision);
   f.saveEntry(1002,{'ub-r1-m1':1});
   f.saveEntry(1003,{'ub-r1-m1':4});
+  assert.equal(f.read(1001,closing).challenge.lockedAt,null,'Elapsed time alone never closes entries');
+  let audited=0;
+  const close=at=>closeBracketChallenge(f.db,100,()=>audited++,()=>new Date(at));
+  assert.equal(close(closing).challenge.lockedAt,closing);
+  assert.equal(close('2026-12-12T00:00:00.000Z').challenge.lockedAt,closing);
+  assert.equal(audited,1);
   assert.throws(()=>f.saveEntry(1001,{'ub-r1-m1':4},2,closing),/Entries are locked/);
   assert.equal(f.read(1001,closing).challenge.lockedAt,closing);
-  assert.throws(()=>f.open('2026-12-12T18:00'),/locked/);
+  assert.throws(()=>f.open(),/locked/);
   const result=structuredClone(f.official.playoffBracket);
   result.upperBracket[0].matches[0].team1Score=2;
   let saved=f.save(result);
@@ -91,6 +97,36 @@ test('deadline uses Eastern time, entry revisions guard concurrent updates, rank
   assert.deepEqual(ranks(),[[1,1],[2,0],[2,0]]);
   const revealed=readBracketChallenge(f.db,100,null,own.id,new Date(closing));
   assert.equal(revealed.entry.picks['ub-r1-m1'],1);
+});
+
+test('legacy deadlines are removed while existing entries and saved locks are retained',t=>{
+  const f=challengeFixture(t);
+  f.open();
+  f.saveEntry(1001,{'ub-r1-m1':1});
+  f.db.exec(`ALTER TABLE PlayoffChallenges ADD COLUMN ClosesAtUtc TEXT NOT NULL DEFAULT '${closing}';
+    INSERT INTO PlayoffChallenges(LeagueId,BracketJson,PublishedAtUtc,ClosesAtUtc,LockedAtUtc)
+      SELECT 101,BracketJson,PublishedAtUtc,ClosesAtUtc,ClosesAtUtc FROM PlayoffChallenges WHERE LeagueId=100;`);
+  ensureBracketChallengeSchema(f.db);
+  const after='2026-12-12T01:00:00.000Z';
+  const current=f.read(1001,after);
+  assert.equal(current.challenge.lockedAt,null);
+  assert.deepEqual(current.own.picks,{'ub-r1-m1':1});
+  assert.equal(f.db.prepare('SELECT LockedAtUtc FROM PlayoffChallenges WHERE LeagueId=101').get().LockedAtUtc,closing);
+  assert.doesNotThrow(()=>f.saveEntry(1001,{'ub-r1-m1':4},1,after));
+});
+
+test('a scheduled kickoff can pass without locking until playoff play is recorded',t=>{
+  const f=challengeFixture(t),schedules=new ScheduleStore(f.db);
+  f.db.exec(`INSERT INTO LeagueSeasons(SeasonId,LeagueName,Status,ExternalLeagueId,CreatedAt,UpdatedAt)
+    VALUES(1,'Active','active',100,'2026-12-01','2026-12-01');
+    INSERT INTO SeasonTeams(TeamSubmissionId,SeasonId,TeamName,ExternalTeamId,SubmittedAt,UpdatedAt)
+    VALUES(11,1,'Team 1',1,'2026-12-01','2026-12-01'),(12,1,'Team 4',4,'2026-12-01','2026-12-01');`);
+  const fixture=schedules.save(1,{team1Key:11,team2Key:12,stage:'playoff',bestOf:3,scheduledStartUtc:closing});
+  f.open();
+  const playedAt='2026-12-12T01:00:00.000Z';
+  assert.equal(f.read(null,playedAt).challenge.lockedAt,null);
+  f.db.prepare("UPDATE ScheduledEvents SET Status='started',StartedAtUtc=? WHERE EventId=?").run(playedAt,fixture.EventId);
+  assert.equal(f.read(null,playedAt).challenge.lockedAt,playedAt);
 });
 
 test('the live poller locks on the first playoff match and ignores a late tiebreaker snapshot',t=>{
@@ -127,8 +163,9 @@ test('challenge routes enforce Steam identity, admin access, private caching and
   const route='/playoffChallenge/100';
   const write=(path,method,body,headers={})=>fetch(base+path,{method,headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)});
   assert.equal((await write('/admin/playoffChallenge','POST',{})).status,403);
-  // Keep the HTTP case independent of the execution host's current date.
-  assert.equal((await write('/admin/playoffChallenge','POST',{leagueId:100,localDeadline:'2099-12-11T18:00',
+  const closePath='/admin/playoffChallenge/close';
+  assert.equal((await write(closePath,'POST',{leagueId:100},{'x-admin':'yes'})).status,409);
+  assert.equal((await write('/admin/playoffChallenge','POST',{leagueId:100,
     revision:readPlayoffBracket(f.db,100).revision},{'x-admin':'yes'})).status,200);
   const payload={picks:{'ub-r1-m1':1},revision:0,playerId:1002};
   assert.equal((await write(route+'/entry','PUT',payload)).status,401);
@@ -139,4 +176,11 @@ test('challenge routes enforce Steam identity, admin access, private caching and
   assert.equal((await guest.json()).own,null);
   assert.equal((await fetch(base+route+'?entryId='+saved.own.id)).status,403);
   assert.equal((await (await fetch(base+'/playoffChallenge/101')).json()).challenge,null);
+  assert.equal((await write(closePath,'POST',{leagueId:100})).status,403);
+  assert.equal((await write(closePath,'POST',{leagueId:101},{'x-admin':'yes'})).status,409);
+  const closed=await write(closePath,'POST',{leagueId:100},{'x-admin':'yes'});
+  assert.equal(closed.status,200);
+  assert.ok((await closed.json()).challenge.lockedAt);
+  assert.equal((await write(route+'/entry','PUT',payload,{'x-steam-account':'1001'})).status,409);
+  assert.equal((await fetch(base+route+'?entryId='+saved.own.id)).status,200);
 });

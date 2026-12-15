@@ -32,7 +32,7 @@ export function observeLeagueMatches(db,leagueId,matches,now=new Date()) {
       if(!previous||previous.MissingSince)resultsChanged(db);
     }
     if(playoffObserved&&hasTable(db,'PlayoffChallenges')) {
-      const lock=db.prepare('UPDATE PlayoffChallenges SET LockedAtUtc=MIN(ClosesAtUtc,?) WHERE LeagueId=? AND LockedAtUtc IS NULL')
+      const lock=db.prepare('UPDATE PlayoffChallenges SET LockedAtUtc=? WHERE LeagueId=? AND LockedAtUtc IS NULL')
         .run(now.toISOString(),leagueId);
       if(lock.changes)resultsChanged(db);
     }

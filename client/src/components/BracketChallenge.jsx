@@ -98,7 +98,7 @@ function Challenge({leagueId,user,resultsRevision}) {
     entryPanel.current?.scrollIntoView({block:'nearest'});
   },[entry]);
   if(!data)return loadError?<p role="alert" className="playoff-error">{loadError}</p>:<p role="status">Loading Bracket Challenge…</p>;
-  if(!data.challenge)return <p className="playoff-empty">The Bracket Challenge opens after the official bracket is published and league admins set a deadline.</p>;
+  if(!data.challenge)return <p className="playoff-empty">The Bracket Challenge opens once a league admin publishes the official bracket and opens entries.</p>;
   const signedIn=Boolean(user);
   const hasBracket=!locked||Boolean(data.own);
   const standings=view==='standings'||!hasBracket;
@@ -154,9 +154,8 @@ function Challenge({leagueId,user,resultsRevision}) {
       <header className="challenge-toolbar">
         <div>
           {!hasBracket&&<h3>Standings</h3>}
-          <p><time dateTime={locked?data.challenge.lockedAt:data.challenge.closesAt}>
-            {locked?'Locked':'Closes'} {easternDeadline(locked?data.challenge.lockedAt:data.challenge.closesAt)}
-          </time>{!locked?' or when playoff play is detected.':''}</p>
+          <p>{locked?<time dateTime={data.challenge.lockedAt}>Locked {easternDeadline(data.challenge.lockedAt)}</time>
+            :'Entries close when the first playoff game starts or an admin closes them.'}</p>
           <p>1 point per correct series winner · 3 for the grand final{locked?` · ${data.entryCount} entries`:''}</p>
         </div>
         {editable&&<div className="challenge-save">

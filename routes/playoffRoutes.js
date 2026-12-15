@@ -1,6 +1,6 @@
 import express from 'express';
 import {readPlayoffBracket,savePlayoffBracket} from '../config/playoffBracketAdmin.js';
-import {bracketChallengeStatus,ensureBracketChallengeSchema,publishBracketChallenge,readBracketChallenge,saveBracketChallengeEntry} from '../config/bracketChallengeStore.js';
+import {bracketChallengeStatus,closeBracketChallenge,ensureBracketChallengeSchema,publishBracketChallenge,readBracketChallenge,saveBracketChallengeEntry} from '../config/bracketChallengeStore.js';
 import {requestAccountId} from './utility/requestAccountId.js';
 
 // Admin paths are mounted after the existing checkAdmin middleware.
@@ -49,6 +49,11 @@ export function createPlayoffRouter({db,activeLeague,publicLeague=activeLeague,a
     const leagueId=activeLeague();
     if(!leagueId||Number(req.body?.leagueId)!==Number(leagueId))return res.status(409).json({error:'Reload the editor for the active league.'});
     return res.json(publishBracketChallenge(db,leagueId,req.body,audit));
+  }));
+  router.post('/admin/playoffChallenge/close',endpoint((req,res)=>{
+    const leagueId=activeLeague();
+    if(!leagueId||Number(req.body?.leagueId)!==Number(leagueId))return res.status(409).json({error:'Reload the editor for the active league.'});
+    return res.json(closeBracketChallenge(db,leagueId,audit));
   }));
   return router;
 }
