@@ -130,7 +130,7 @@ export default function PlayoffBracketEditor() {
       <div className={`playoff-editor-layout${selected?' has-selection':''}`}>
         {selected&&<MatchEditor key={selected.id} match={selected} detail={data.matchDetails?.[selected.id]} label={labels.get(selected.id)} onApply={apply} onClose={()=>setSelectedId(null)}/>}
         <PlayoffBracketBoard bracket={bracket} matchDetails={data.matchDetails} onSelect={saving?undefined:setSelectedId}
-          onDueDateChange={saving?undefined:changeDueDate} selectedId={selectedId}/>
+          onDueDateChange={saving?undefined:changeDueDate} selectedId={selectedId} swipeable={false}/>
       </div>
     </>}
   </div>;

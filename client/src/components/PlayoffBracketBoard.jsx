@@ -1,6 +1,6 @@
-import {useState} from 'react';
+import {useLayoutEffect,useRef,useState} from 'react';
 import {Link} from 'react-router-dom';
-import {CalendarDays} from 'lucide-react';
+import {CalendarDays,ChevronLeft,ChevronRight} from 'lucide-react';
 import {playoffMatches,playoffLabels,playoffResult,playoffSlotLabel,playoffFormat} from '../../../shared/playoffBracket.js';
 import './CurrentPlayoffBracketView.css';
 
@@ -66,8 +66,73 @@ function MatchCard({match,bracket,detail={},labels,onSelect,selected,related,dim
   </article>;
 }
 
+function RoundStrip({kind,roundCount,swipeable,children}) {
+  const scrollRef=useRef(null);
+  const [roundIndex,setRoundIndex]=useState(0);
+  const name=kind==='upper'?'Upper':'Lower';
+
+  useLayoutEffect(()=>{
+    if(!swipeable)return;
+    const strip=scrollRef.current;
+    const rounds=Array.from(strip.firstElementChild.children);
+    const mobile=window.matchMedia('(max-width: 767px)');
+
+    function syncRound() {
+      if(!mobile.matches) {
+        rounds.forEach(round=>{round.inert=false;});
+        return;
+      }
+      if(!strip.clientWidth||!rounds.length)return;
+
+      const index=Math.min(rounds.length-1,Math.round(strip.scrollLeft/strip.clientWidth));
+      setRoundIndex(index);
+      strip.style.setProperty('--visible-round-height',`${rounds[index].offsetHeight}px`);
+      rounds.forEach((round,position)=>{
+        if(position!==index&&round.contains(document.activeElement))strip.focus({preventScroll:true});
+        round.inert=position!==index;
+      });
+    }
+
+    const observer=new ResizeObserver(syncRound);
+    rounds.forEach(round=>observer.observe(round));
+    strip.addEventListener('scroll',syncRound,{passive:true});
+    mobile.addEventListener('change',syncRound);
+    syncRound();
+    return ()=>{
+      observer.disconnect();
+      strip.removeEventListener('scroll',syncRound);
+      mobile.removeEventListener('change',syncRound);
+      rounds.forEach(round=>{round.inert=false;});
+    };
+  },[roundCount,swipeable]);
+
+  function moveRound(index) {
+    const strip=scrollRef.current;
+    const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    strip.scrollTo({left:index*strip.clientWidth,behavior:reducedMotion?'auto':'smooth'});
+  }
+
+  return <section className="playoff-branch">
+    <div className="playoff-branch-heading">
+      <h3><span className={`playoff-branch-dot ${kind}`}/>{name} bracket</h3>
+      {swipeable&&roundCount>1&&<div className="playoff-round-nav" role="group" aria-label={`${name} bracket round navigation`}>
+        <button type="button" aria-label={`Previous ${kind} bracket round`} disabled={roundIndex===0} onClick={()=>moveRound(roundIndex-1)}>
+          <ChevronLeft size={18} aria-hidden="true"/>
+        </button>
+        <span aria-live="polite" aria-atomic="true">{roundIndex+1} / {roundCount}</span>
+        <button type="button" aria-label={`Next ${kind} bracket round`} disabled={roundIndex>=roundCount-1} onClick={()=>moveRound(roundIndex+1)}>
+          <ChevronRight size={18} aria-hidden="true"/>
+        </button>
+      </div>}
+    </div>
+    <div className={`playoff-rounds-scroll playoff-${kind}`} role="region" ref={scrollRef} tabIndex={0} aria-label={`${name} bracket rounds`}>
+      <div className="playoff-rounds">{children}</div>
+    </div>
+  </section>;
+}
+
 export default function PlayoffBracketBoard({bracket,matchDetails={},onSelect,selectedId,predictions,renderPrediction,summary,
-  roundDueDates=bracket.roundDueDates,onDueDateChange}) {
+  roundDueDates=bracket.roundDueDates,onDueDateChange,swipeable=true}) {
   const [search,setSearch]=useState(''),[hovered,setHovered]=useState(null);
   const matches=playoffMatches(bracket),labels=playoffLabels(bracket),focus=selectedId||hovered;
   const focused=matches.find(match=>match.id===focus);
@@ -91,8 +156,7 @@ export default function PlayoffBracketBoard({bracket,matchDetails={},onSelect,se
   function rounds(items,kind) {
     const max=Math.max(1,...items.map(round=>round.matches.length));
     const name=kind==='upper'?'Upper':'Lower';
-    return <div className={`playoff-rounds-scroll playoff-${kind}`} tabIndex={0} aria-label={`${name} bracket rounds`}>
-      <div className="playoff-rounds">
+    return <RoundStrip kind={kind} roundCount={items.length+(kind==='upper'?1:0)} swipeable={swipeable}>
         {items.map((round,index)=><section className="playoff-round" key={round.round}>
           {header(`${kind}:${round.round}`,index===items.length-1?`${name} final`:`Round ${round.round}`,
             `${name.toLowerCase()} bracket round ${round.round}`,`${round.matches.length} series`)}
@@ -104,10 +168,9 @@ export default function PlayoffBracketBoard({bracket,matchDetails={},onSelect,se
           {header('grand:1','Grand final','the grand final','Championship')}
           <div className="playoff-final-match">{bracket.grandFinals.map(card)}</div>
         </section>}
-      </div>
-    </div>;
+    </RoundStrip>;
   }
-  return <div className="playoff-board">
+  return <div className={`playoff-board${swipeable?' is-swipeable':''}`}>
     <div className="playoff-board-summary">
       <span><strong>{upperCount}</strong> upper · <strong>{lowerCount}</strong> lower</span>
       {predictions?summary:<span>{complete} / {matches.length} series complete</span>}
@@ -115,7 +178,7 @@ export default function PlayoffBracketBoard({bracket,matchDetails={},onSelect,se
         <input type="search" placeholder="Find a team" value={search} onChange={event=>setSearch(event.target.value)}/>
       </label>
     </div>
-    <section className="playoff-branch"><h3><span className="playoff-branch-dot upper"/>Upper bracket</h3>{rounds(bracket.upperBracket,'upper')}</section>
-    <section className="playoff-branch"><h3><span className="playoff-branch-dot lower"/>Lower bracket</h3>{rounds(bracket.lowerBracket,'lower')}</section>
+    {rounds(bracket.upperBracket,'upper')}
+    {rounds(bracket.lowerBracket,'lower')}
   </div>;
 }
