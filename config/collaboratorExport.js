@@ -7,6 +7,7 @@ export const PRIVATE_EXPORT_TABLES = Object.freeze([
   'SeasonPendingRosterSlots', 'AdjustedPlayers', 'SeasonBettingSetup', 'BettingRefreshState',
   'AdminAuditLog', 'Logins', 'Admins', 'DraftAccess', 'Comments', 'DraftGodDrafts',
   'ScheduleMessages', 'ScheduleEventRevisions', 'DiscordScheduleCursors', 'DiscordSchedulePollLocks',
+  'SurveyResponses', 'Surveys',
 ]);
 const privateKey = /mmr|screenshot|rank_tier|ranktier|rank_estimate|rating_estimate/i;
 const quote = name => `"${name.replaceAll('"', '""')}"`;

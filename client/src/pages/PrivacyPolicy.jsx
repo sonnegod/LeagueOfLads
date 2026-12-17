@@ -7,7 +7,7 @@ export default function PrivacyPolicy() {
     <div className="ui-page" style={pageStyle}>
       <section className="ui-panel" style={cardStyle}>
         <h1>Privacy Policy</h1>
-        <p style={updatedStyle}>Last updated: December 1, 2026</p>
+        <p style={updatedStyle}>Last updated: December 17, 2026</p>
 
         <p>
           League of Lads uses Steam sign-in, league submissions, and first-party site metrics to
@@ -21,6 +21,10 @@ export default function PrivacyPolicy() {
           saved login session. Team signups include roster information, MMR values,
           player profile links, and screenshots. MMR screenshots are available only to league admins.
           The site also displays league, team, player, and match statistics.
+        </p>
+        <p>
+          Survey responses are available to league admins. Named surveys include your player name or the name you enter.
+          Anonymous surveys omit your name. A survey-specific key helps prevent repeat submissions, and guest surveys use a cookie for that purpose.
         </p>
 
         <h2>Analytics and Tracking</h2>

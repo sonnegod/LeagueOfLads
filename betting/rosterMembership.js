@@ -1,7 +1,7 @@
 import { applySignupSlotOverrides, pendingSlotOverrides } from '../config/pendingRosterSlots.js';
 
-export function currentSeasonRoster(db, seasonId, status) {
-  const table = status === 'active' && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='TeamRosterPlayers'").get()
+export function currentSeasonRoster(db, seasonId, status, {finalized = status === 'active'} = {}) {
+  const table = finalized && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='TeamRosterPlayers'").get()
     ? 'TeamRosterPlayers' : 'SeasonTeamPlayers';
   const roster = db.prepare(`SELECT p.TeamSubmissionId,p.PlayerId,p.Slot FROM ${table} p
     JOIN SeasonTeams t ON t.TeamSubmissionId=p.TeamSubmissionId WHERE t.SeasonId=? ORDER BY p.TeamSubmissionId,p.Slot`).all(seasonId);

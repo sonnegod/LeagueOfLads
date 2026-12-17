@@ -31,6 +31,7 @@ import LiveMatchesPage from "./pages/LiveMatchesPage";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
 import RulesPage from "./pages/RulesPage";
 import SignupPage from "./pages/SignupPage";
+import SurveyPage from './pages/SurveyPage';
 
 export default function App() {
   return (
@@ -69,6 +70,7 @@ export default function App() {
         <Route path="/privacy-policy" element={<PrivacyPolicy />} />
         <Route path="/rules" element={<RulesPage />} />
         <Route path="/signup/:seasonId" element={<SignupPage />} />
+        <Route path="/surveys/:surveyId" element={<SurveyPage />} />
       </Route>
     </Routes>
   );
