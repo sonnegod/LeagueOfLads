@@ -45,12 +45,17 @@ import {createLogoutHandler} from './authLogout.js';
 import {createAdminSignupRouter} from './adminSignupRoutes.js';
 import {createAdminMatchBrowserRouter} from './adminMatchBrowserRoutes.js';
 import {createLeagueOverviewRouter} from './leagueOverviewRoutes.js';
+import {createSurveyRoutes} from './surveyRoutes.js';
+import {createSurveyStore} from '../config/surveyStore.js';
 import {analyticsPlayerDirectory,initializeSiteAnalytics} from '../config/siteAnalytics.js';
 
 import dotenv from 'dotenv';
 dotenv.config();
 
 const router = express.Router();
+const surveyRoutes = createSurveyRoutes({store:createSurveyStore(db.db,{secret:process.env.SESSION_SECRET,
+  audit:(type,message)=>db.recordAdminAudit(type,message)})});
+router.use('/surveys',surveyRoutes.publicRoutes);
 initializeSiteAnalytics(db.db);
 const inhouseStore = new InhouseStore(db.db);
 const restartInhouseWorker = process.platform === 'linux' && process.env.ENVIRONMENT !== 'DEV'
@@ -117,7 +122,7 @@ function resolveAccountIdFromSteamId(steamId64) {
 router.get('/auth/steam',
   (req, res, next) => {
     const returnTo = req.query.returnTo;
-    if (typeof returnTo === 'string' && (/^\/signup\/\d+$/.test(returnTo) || returnTo === '/inhouses') && req.session) {
+    if (typeof returnTo === 'string' && (/^\/signup\/\d+$/.test(returnTo) || /^\/surveys\/[a-f0-9]{24}$/.test(returnTo) || returnTo === '/inhouses') && req.session) {
       req.session.signupReturnTo = returnTo;
       return req.session.save(error => error ? next(error) : next());
     }
@@ -241,6 +246,7 @@ router.use('/site-management', createSiteManagementRouter({ bettingRoutes: admin
   viewerDirectory:()=>analyticsPlayerDirectory(db.db) }));
 
 router.use('/admin', checkAdmin);
+router.use('/admin/surveys',surveyRoutes.adminRoutes);
 router.use('/admin', mutationRefresh);
 router.use('/admin',createGroupStandingOrderRouter({db:db.db,getActiveLeague:()=>db.getActiveLeague()?.[0],
   getGroups:id=>db.getLeagueSetup(id),getRules:id=>db.getLeagueRules(id),
