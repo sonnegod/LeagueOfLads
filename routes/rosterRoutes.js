@@ -19,6 +19,56 @@ function effectiveTime(body) {
   return {...body,effectiveAtUtc:parsed.scheduledStartUtc};
 }
 
+function searchPlayers(league,query) {
+  const search=String(query||'').trim();if(search.length>100)fail('Search is too long');
+  if(!search)return [];
+  const pattern=`%${search.replace(/[!%_]/g,'!$&')}%`;
+  return league.prepare(`SELECT PlayerId,CAST(PlayerName AS TEXT) AS PlayerName FROM PlayerInfo
+    WHERE PlayerId>0 AND (CAST(PlayerName AS TEXT) LIKE ? ESCAPE '!' OR CAST(PlayerId AS TEXT) LIKE ? ESCAPE '!')
+    ORDER BY PlayerName COLLATE NOCASE,PlayerId LIMIT 50`).all(pattern,pattern);
+}
+
+export function createTeamManagerRouter({league,requests,captainSchedules}) {
+  const router=express.Router();
+  router.use((req,res,next)=>{
+    res.set('Cache-Control','no-store');
+    const actor=requestAccountId(req);
+    if(!actor)return res.status(401).json({error:'Sign in to manage your team.'});
+    req.rosterActor=actor;
+    next();
+  });
+  router.get('/',endpoint((req,res)=>res.json(requests.overview(req.rosterActor))));
+  router.put('/positions',endpoint((req,res)=>{
+    requests.reorder(req.rosterActor,req.body||{});
+    return res.json(requests.overview(req.rosterActor));
+  }));
+  if(captainSchedules) {
+    router.get('/schedule',endpoint((req,res)=>{
+      const teamKey=positive(req.query.teamKey);
+      const {season}=requests.requireCaptain(req.rosterActor,positive(req.query.seasonId),teamKey);
+      return res.json(captainSchedules.read(season,teamKey));
+    }));
+    router.post('/schedule',endpoint((req,res)=>{
+      const body=req.body||{},teamKey=positive(body.teamKey);
+      const payload=league.transaction(()=>{
+        const {season}=requests.requireCaptain(req.rosterActor,positive(body.seasonId),teamKey);
+        const requestId=captainSchedules.submit(season,teamKey,body,req.rosterActor);
+        return {requestId,...captainSchedules.read(season,teamKey)};
+      }).immediate();
+      return res.status(201).json(payload);
+    }));
+  }
+  router.get('/players',endpoint((req,res)=>{
+    if(!requests.overview(req.rosterActor).teams.length)fail('Only current-season captains can search here.',403);
+    return res.json({players:searchPlayers(league,req.query.search)});
+  }));
+  router.post('/replacement-requests',endpoint((req,res)=>{
+    const requestId=requests.submit(req.rosterActor,req.body||{});
+    return res.status(201).json({requestId,...requests.overview(req.rosterActor)});
+  }));
+  return router;
+}
+
 // Shared with the existing site-management URL for backward compatibility.
 export function createRosterChangeHandler({schedules}) {
   return endpoint((req,res)=>{
@@ -29,7 +79,7 @@ export function createRosterChangeHandler({schedules}) {
 }
 
 // Mounted behind the league-admin middleware in routes.js.
-export function createAdminRosterRouter({league,schedules}) {
+export function createAdminRosterRouter({league,schedules,requests}) {
   const router=express.Router();
   router.get('/status',endpoint((req,res)=>{
     const sid=positive(req.query.seasonId||req.body?.seasonId)||league.prepare(`SELECT SeasonId FROM LeagueSeasons
@@ -42,14 +92,19 @@ export function createAdminRosterRouter({league,schedules}) {
       captains:sid?schedules.teamCaptains(sid):[],
       rosterOrders:sid?schedules.teams(sid).map(t=>({teamKey:t.TeamSubmissionId,order:readRosterOrder(league,t.TeamSubmissionId)})):[]});
   }));
-  router.get('/players',endpoint((req,res)=>{
-    const search=String(req.query.search||'').trim();if(search.length>100)fail('Search is too long');
-    if(!search)return res.json({players:[]});
-    const pattern=`%${search.replace(/[!%_]/g,'!$&')}%`;
-    return res.json({players:league.prepare(`SELECT PlayerId,CAST(PlayerName AS TEXT) AS PlayerName FROM PlayerInfo
-      WHERE PlayerId>0 AND (CAST(PlayerName AS TEXT) LIKE ? ESCAPE '!' OR CAST(PlayerId AS TEXT) LIKE ? ESCAPE '!')
-      ORDER BY PlayerName COLLATE NOCASE,PlayerId LIMIT 50`).all(pattern,pattern)});
-  }));
+  router.get('/players',endpoint((req,res)=>res.json({players:searchPlayers(league,req.query.search)})));
+  if(requests) {
+    router.get('/replacement-requests',endpoint((_req,res)=>{
+      res.set('Cache-Control','no-store');
+      return res.json({requests:requests.pending()});
+    }));
+    router.post('/replacement-requests/:requestId/decision',endpoint((req,res)=>{
+      const requestId=positive(req.params.requestId),actor=requestAccountId(req);
+      if(!requestId)fail('Invalid request ID');
+      if(!actor)fail('Sign in to review this request.',401);
+      return res.json(requests.decide(requestId,req.body?.decision,actor));
+    }));
+  }
   const action=operation=>endpoint((req,res)=>{
     const sid=positive(req.params.seasonId);if(!sid)fail('Invalid season');
     return res.json(operation(sid,req.body||{},requestAccountId(req)));

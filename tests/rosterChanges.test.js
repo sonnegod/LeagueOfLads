@@ -3,9 +3,13 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import {preseasonFixture} from './helpers/bettingFixture.js';
 import {ScheduleStore} from '../betting/scheduleStore.js';
-import {createAdminRosterRouter} from '../routes/rosterRoutes.js';
+import {createAdminRosterRouter,createTeamManagerRouter} from '../routes/rosterRoutes.js';
 import {mutationRefresh} from '../betting/runtime.js';
 import TeamRosterStore from '../config/teamRosterStore.js';
+import {createRosterReplacementRequests} from '../config/rosterReplacementRequests.js';
+import {createRosterRequestNotifier} from '../discordbot/rosterRequestNotifications.js';
+import {createCaptainScheduleRequests} from '../config/captainScheduleRequests.js';
+import {createAdminMatchRouter} from '../routes/adminMatchRoutes.js';
 
 const now=new Date('2026-10-15T12:00:00Z'),effectiveAtUtc='2026-10-14T12:00:00.000Z';
 function fixture() {
@@ -169,4 +173,180 @@ test('inline roster replacement uses server time and preserves the outgoing play
     assert.equal(f.league.prepare('SELECT 1 FROM TeamRosterPlayers WHERE TeamSubmissionId=21 AND PlayerId=210').get(),undefined);
     assert.equal(f.refreshes(),1);
   }finally{if(server){server.closeAllConnections();await new Promise(done=>server.close(done));}f.close();}
+});
+
+const proposed={seasonId:2,teamKey:21,outgoingId:211,incomingId:9999,incomingName:'A new player',incomingMmr:6400,note:'Available for playoffs'};
+function replacementRequests(f) {
+  f.league.exec('ALTER TABLE SeasonTeamPlayers ADD COLUMN MMR INTEGER; UPDATE SeasonTeamPlayers SET MMR=6200 WHERE PlayerId=211;');
+  return createRosterReplacementRequests({db:f.league,schedules:f.schedules});
+}
+
+test('captain requests are scoped to their current roster and never expose recorded MMR to captains',async()=>{
+  const f=fixture();let server;
+  try {
+    const requests=replacementRequests(f),app=express();app.use(express.json());
+    app.use((req,_res,next)=>{
+      const actor=req.get('account');
+      req.isAuthenticated=()=>Boolean(actor);
+      if(actor)req.user={id:String(76561197960265728n+BigInt(actor))};
+      next();
+    });
+    app.use('/team-manager',createTeamManagerRouter({league:f.league,requests}));
+    app.use('/admin/rosters',(req,res,next)=>req.get('account')==='99'?next():res.sendStatus(403),
+      createAdminRosterRouter({league:f.league,schedules:f.schedules,requests}));
+    server=app.listen(0,'127.0.0.1');await new Promise(done=>server.once('listening',done));
+    const base=`http://127.0.0.1:${server.address().port}/team-manager`;
+    const submit=(account,body=proposed)=>fetch(base+'/replacement-requests',{method:'POST',headers:{account,'Content-Type':'application/json'},body:JSON.stringify(body)});
+    assert.equal((await fetch(base)).status,401);
+    assert.equal((await fetch(base+'/players?search=211',{headers:{account:'211'}})).status,403);
+    assert.equal((await submit('211')).status,403);
+    assert.equal((await submit('220')).status,403);
+    assert.equal((await submit('210',{...proposed,outgoingId:221})).status,409);
+    const response=await submit('210');
+    assert.equal(response.status,201);
+    assert.equal(response.headers.get('Cache-Control'),'no-store');
+    const payload=await response.json();
+    assert.deepEqual(payload.teams.map(team=>team.key),[21]);
+    assert.equal(payload.teams[0].requests[0].Status,'pending');
+    assert.doesNotMatch(JSON.stringify(payload),/6200|6400|OutgoingMMR|IncomingMMR/);
+    assert.equal((await submit('210')).status,409);
+    assert.equal(requests.pending()[0].OutgoingMMR,6200);
+    assert.equal(f.refreshes(),0);
+    assert.equal(f.league.prepare('SELECT PlayerId FROM TeamRosterPlayers WHERE TeamSubmissionId=21 AND Slot=1').pluck().get(),211);
+    const decisionUrl=`${base.replace('/team-manager','/admin/rosters')}/replacement-requests/${payload.requestId}/decision`;
+    const approve=account=>fetch(decisionUrl,{method:'POST',headers:{account,'Content-Type':'application/json'},body:JSON.stringify({decision:'approved'})});
+    assert.equal((await approve('210')).status,403);
+    assert.equal((await approve('99')).status,200);
+    assert.equal(f.league.prepare('SELECT PlayerId FROM TeamRosterPlayers WHERE TeamSubmissionId=21 AND Slot=1').pluck().get(),9999);
+  }finally{if(server){server.closeAllConnections();await new Promise(done=>server.close(done));}f.close();}
+});
+
+test('approvals apply one roster change after commit, while denial and stale approval leave the roster alone',()=>{
+  const f=fixture();
+  try {
+    const requests=replacementRequests(f),requestId=requests.submit('210',proposed,now);
+    const realChanged=f.schedules.changed;
+    f.schedules.changed=season=>{assert.equal(f.league.inTransaction,false);realChanged(season);};
+    const approved=requests.decide(requestId,'approved','99',now);
+    assert.ok(approved.changeId);
+    assert.throws(()=>requests.decide(requestId,'approved','99',now),/already been reviewed/);
+    assert.equal(f.league.prepare('SELECT PlayerId FROM TeamRosterPlayers WHERE TeamSubmissionId=21 AND Slot=1').pluck().get(),9999);
+    assert.equal(f.league.prepare('SELECT ActorId FROM SeasonRosterChanges WHERE ChangeId=?').pluck().get(approved.changeId),'99');
+    const stale=requests.submit('210',{...proposed,outgoingId:212,incomingId:9998},now);
+    replace(f,{playerId:212});
+    assert.throws(()=>requests.decide(stale,'approved','99',now),/position has changed/);
+    assert.equal(requests.pending()[0].RequestId,stale);
+    assert.equal(requests.decide(stale,'denied','99',now).status,'denied');
+    assert.equal(requests.pending().length,0);
+    assert.equal(f.refreshes(),2);
+    assert.deepEqual(requests.overview('210').teams[0].requests.map(row=>row.Status),['denied','approved']);
+  }finally{f.close();}
+});
+
+test('Discord notices are sent once with the team and available MMRs, and failed delivery stays queued',async()=>{
+  const f=fixture();
+  try {
+    const requests=replacementRequests(f),requestId=requests.submit('210',proposed,now);
+    const posts=[];
+    const client={channels:{fetch:async id=>{
+      assert.equal(id,'staff-channel');
+      return {isSendable:()=>true,send:async payload=>{posts.push(payload);throw Error('Temporary Discord failure');}};
+    }}};
+    const notify=createRosterRequestNotifier({db:f.league,client,channelId:'staff-channel'});
+    await assert.rejects(notify,/Temporary Discord failure/);
+    assert.equal(await notify(),0);
+    assert.equal(requests.pending()[0].DiscordMessageId,null);
+    f.league.prepare('UPDATE RosterReplacementRequests SET DiscordRetryAtUtc=? WHERE RequestId=?').run(now.toISOString(),requestId);
+    client.channels.fetch=async()=>({isSendable:()=>true,send:async payload=>{posts.push(payload);return {id:'posted-message'};}});
+    assert.equal(await notify(),1);
+    assert.equal(await notify(),0);
+    assert.equal(posts[1].nonce,posts[0].nonce);
+    assert.deepEqual(posts[1].allowedMentions,{parse:[]});
+    const payload=JSON.stringify(posts[1]);
+    assert.match(payload,/Team 21/);assert.match(payload,/Player 211/);
+    assert.match(payload,/6,200 recorded MMR/);assert.match(payload,/6,400 reported MMR/);
+    assert.doesNotMatch(payload,/Available for playoffs/);
+    assert.equal(requests.pending()[0].DiscordMessageId,'posted-message');
+  }finally{f.close();}
+});
+
+test('Team Manager positions reject another captain and stale orders, and preserve saved roster membership',()=>{
+  const f=fixture();
+  try {
+    const requests=replacementRequests(f),team=requests.overview('210').teams[0];
+    const body={seasonId:2,teamKey:21,expectedRoster:team.slots,expectedOrder:team.order,order:[1,0,2,3,4]};
+    assert.throws(()=>requests.reorder('220',body),{status:403});
+    requests.reorder('210',body);
+    const saved=requests.overview('210').teams[0];
+    assert.equal(saved.players[0].id,211);
+    assert.deepEqual(saved.slots,team.slots);
+    assert.throws(()=>requests.reorder('210',body),/positions changed/);
+    assert.equal(f.refreshes(),0);
+  }finally{f.close();}
+});
+
+test('captain schedule requests require the captain and admin at their respective endpoints',async()=>{
+  const f=fixture();let server;
+  try {
+    const requests=replacementRequests(f),captainSchedules=createCaptainScheduleRequests({db:f.league,schedules:f.schedules});
+    const app=express();app.use(express.json());
+    app.use((req,_res,next)=>{
+      const actor=req.get('account');
+      req.isAuthenticated=()=>Boolean(actor);
+      if(actor)req.user={id:String(76561197960265728n+BigInt(actor))};
+      next();
+    });
+    app.use('/team-manager',createTeamManagerRouter({league:f.league,requests,captainSchedules}));
+    app.use('/admin/matches',(req,res,next)=>req.get('account')==='99'?next():res.sendStatus(403),
+      createAdminMatchRouter({league:f.league,schedules:f.schedules,captainSchedules}));
+    server=app.listen(0,'127.0.0.1');await new Promise(done=>server.once('listening',done));
+    const base=`http://127.0.0.1:${server.address().port}`;
+    const send=(path,account,body)=>fetch(base+path,{method:body?'POST':'GET',headers:{account,'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+    const read=await(await send('/team-manager/schedule?seasonId=2&teamKey=21','210')).json();
+    assert.ok(read.opponents.every(item=>item.key!==21));
+    assert.equal((await send('/team-manager/schedule?seasonId=2&teamKey=21','220')).status,403);
+    const future=new Date(Date.now()+24*3600000).toISOString().slice(0,10)+'T20:00';
+    const body={seasonId:2,teamKey:21,opponentKey:23,stage:'regular',bestOf:2,localTime:future};
+    assert.equal((await send('/team-manager/schedule','220',body)).status,403);
+    assert.equal((await send('/team-manager/schedule','210',{...body,opponentKey:21})).status,400);
+    const response=await send('/team-manager/schedule','210',body);
+    assert.equal(response.status,201);
+    const {requestId,upcoming}=await response.json();
+    assert.equal(upcoming.some(event=>event.OpponentKey===23),false);
+    const adminPath=`/admin/matches/seasons/2/captain-requests/${requestId}/decision`;
+    assert.equal((await send(adminPath,'210',{decision:'approved'})).status,403);
+    assert.equal((await send(adminPath,'99',{decision:'approved'})).status,200);
+    const updated=await(await send('/team-manager/schedule?seasonId=2&teamKey=21','210')).json();
+    assert.equal(updated.upcoming.find(event=>event.OpponentKey===23).BestOf,2);
+    assert.equal(updated.requests[0].Status,'approved');
+    assert.equal(f.refreshes(),1);
+  }finally{if(server){server.closeAllConnections();await new Promise(done=>server.close(done));}f.close();}
+});
+
+test('schedule approval links duplicate Discord posts and rescheduling keeps the same fixture and checks its revision',()=>{
+  const f=fixture();
+  try {
+    const captainSchedules=createCaptainScheduleRequests({db:f.league,schedules:f.schedules});
+    const season={SeasonId:2,ExternalLeagueId:200};
+    const body={opponentKey:23,stage:'regular',bestOf:2,localTime:'2026-10-19T20:00'};
+    const requestId=captainSchedules.submit(season,21,body,'210',now);
+    assert.throws(()=>captainSchedules.submit(season,23,{...body,opponentKey:21},'230',now),/already have a pending request/);
+    const {eventId}=captainSchedules.decide(2,requestId,'approved','99',now);
+    let event=f.schedules.get(eventId);
+    assert.equal(event.ScheduledStartUtc,'2026-10-20T00:00:00.000Z');
+    assert.equal(f.schedules.ingest({messageId:'12345',channelId:'1',content:'2000023 vs 2000021 2026-10-19 8 PM ET',authoredAt:now.toISOString()},2,now).eventId,eventId);
+    assert.equal(f.schedules.get(eventId).Revision,event.Revision);
+    const postponed={...body,eventId,revision:event.Revision,localTime:'2026-10-20T21:00'};
+    const postponement=captainSchedules.submit(season,21,postponed,'210',now);
+    assert.equal(f.schedules.get(eventId).ScheduledStartUtc,event.ScheduledStartUtc);
+    assert.equal(captainSchedules.decide(2,postponement,'approved','99',now).eventId,eventId);
+    event=f.schedules.get(eventId);
+    assert.equal(event.ScheduledStartUtc,'2026-10-21T01:00:00.000Z');
+    const stale=captainSchedules.submit(season,21,{...postponed,revision:event.Revision,localTime:'2026-10-21T21:00'},'210',now);
+    f.schedules.save(2,{eventId,revision:event.Revision,team1Key:21,team2Key:23,stage:'regular',bestOf:2,scheduledStartUtc:'2026-10-23T01:00:00.000Z'},'99',now);
+    assert.throws(()=>captainSchedules.decide(2,stale,'approved','99',now),/fixture changed/);
+    captainSchedules.decide(2,stale,'denied','99',now);
+    assert.equal(f.schedules.get(eventId).ScheduledStartUtc,'2026-10-23T01:00:00.000Z');
+    assert.equal(f.refreshes(),3);
+  }finally{f.close();}
 });

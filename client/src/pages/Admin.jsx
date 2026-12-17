@@ -18,6 +18,7 @@ import AdminAuditLogPanel from "../components/AdminAuditLogPanel";
 import AdjustedPlayersPanel from "../components/AdjustedPlayersPanel";
 import HighlightsAdminPanel from "../components/HighlightsAdminPanel";
 import RosterChangesPanel from "../components/RosterChangesPanel";
+import AdminRosterRequests from "../components/AdminRosterRequests";
 import MatchSchedulingPanel from "../components/MatchSchedulingPanel";
 import PastChampionsPanel from "../components/PastChampionsPanel";
 import RecordManagementPanel from "../components/RecordManagementPanel";
@@ -150,6 +151,7 @@ export default function AdminPage() {
               </div>
             </div></>}
             {activeEditorTab==='rosterChanges'&&<div id="admin-roster-changes-panel" role="tabpanel" aria-labelledby="admin-roster-changes-tab" style={pageContainer}>
+              <AdminRosterRequests refreshKey={`${refreshKey}:${rosterRefreshKey}`} onApproved={triggerRefresh} />
               <RosterChangesPanel refreshKey={`${refreshKey}:${rosterRefreshKey}`} onChanged={triggerRefresh} />
             </div>}
             {seasonStatus==='active'&&activeEditorTab==='playoffs'&&<div id="admin-playoffs-panel" role="tabpanel" aria-labelledby="admin-playoffs-tab" className="playoff-workspace">
