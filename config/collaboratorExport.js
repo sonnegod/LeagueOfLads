@@ -4,7 +4,7 @@ import { gunzipSync } from 'node:zlib';
 // signup MMR. Public finalized rosters and recorded match history stay intact.
 export const PRIVATE_EXPORT_TABLES = Object.freeze([
   'SeasonSignupDraftPlayers', 'SeasonSignupDrafts', 'SeasonTeamPlayers', 'SignupMMRs',
-  'SeasonPendingRosterSlots', 'RosterReplacementRequests', 'AdjustedPlayers', 'SeasonBettingSetup', 'BettingRefreshState',
+  'SeasonPendingRosterSlots', 'RosterReplacementRequests', 'TeamCoCaptains', 'AdjustedPlayers', 'SeasonBettingSetup', 'BettingRefreshState',
   'AdminAuditLog', 'Logins', 'Admins', 'DraftAccess', 'Comments', 'DraftGodDrafts',
   'CaptainScheduleRequests', 'ScheduleMessages', 'ScheduleEventRevisions', 'DiscordScheduleCursors', 'DiscordSchedulePollLocks',
   'SurveyResponses', 'Surveys',

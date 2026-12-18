@@ -282,10 +282,22 @@ export class ScheduleStore {
         fail('Choose a confirmed player on this team');
       if(id(team.CaptainId)!==captainId) {
         this.db.prepare('UPDATE SeasonTeams SET CaptainId=?,UpdatedAt=? WHERE TeamSubmissionId=?').run(captainId,now.toISOString(),teamKey);
+        this.db.prepare('DELETE FROM TeamCoCaptains WHERE TeamSubmissionId=? AND PlayerId=?').run(teamKey,captainId);
         this.audit('Team Captain Changed',`Changed captain of team ${teamKey} in season ${seasonId} from ${team.CaptainId??'none'} to ${captainId}${actor==null?'':` by ${actor}`}`);
       }
       return {saved:true,captainId};
     }).immediate();
+  }
+  removeDepartingCaptain(seasonId,teamKey,playerId,actor,now) {
+    const removed=this.db.prepare('DELETE FROM TeamCoCaptains WHERE TeamSubmissionId=? AND PlayerId=?').run(teamKey,playerId);
+    if(removed.changes) {
+      this.audit('Team Co-Captain Changed',`Removed co-captain ${playerId} from team ${teamKey} in season ${seasonId} after a roster change`);
+    }
+    const coCaptains=this.db.prepare('SELECT PlayerId FROM TeamCoCaptains WHERE TeamSubmissionId=? ORDER BY AddedAtUtc,PlayerId').pluck().all(teamKey);
+    if(!coCaptains.length||this.db.prepare('SELECT CaptainId FROM SeasonTeams WHERE TeamSubmissionId=?').pluck().get(teamKey)!==playerId)return;
+    const roster=currentSeasonRoster(this.db,seasonId,'active');
+    const successor=coCaptains.find(captainId=>roster.some(player=>player.TeamSubmissionId===teamKey&&player.PlayerId===captainId));
+    if(successor)this.changeCaptain(seasonId,{teamKey,captainId:successor,expectedCaptainId:playerId},actor,now);
   }
   reorderRoster(seasonId,{teamKey,order,expectedRoster,expectedOrder},actor=null) {
     teamKey=id(teamKey);
@@ -328,6 +340,7 @@ export class ScheduleStore {
       if(player&&season.Status==='active') {
         this.db.prepare('DELETE FROM TeamRosterPlayers WHERE TeamSubmissionId=? AND Slot=?').run(teamKey,slot);
         this.db.prepare('DELETE FROM TeamRosterMembershipHistory WHERE TeamSubmissionId=? AND PlayerId=? AND Slot=?').run(teamKey,player.PlayerId,slot);
+        this.removeDepartingCaptain(seasonId,teamKey,player.PlayerId,actor,now);
       }
       this.audit('Player TBD Declared',`Season ${seasonId}, team ${teamKey}, slot ${slot+1}: Player TBD, estimated MMR ${estimatedMMR}${player?`, removed placeholder ${player.PlayerId}`:''}`);
       const setup=this.setup(seasonId);
@@ -434,6 +447,7 @@ export class ScheduleStore {
         if(at<=membership.EffectiveFromUtc)fail('Effective time must follow the current roster start');
         this.db.prepare('UPDATE TeamRosterMembershipHistory SET EffectiveToUtc=? WHERE MembershipId=?').run(at,membership.MembershipId);
         this.db.prepare('DELETE FROM TeamRosterPlayers WHERE TeamSubmissionId=? AND PlayerId=?').run(membership.TeamSubmissionId,playerId);
+        this.removeDepartingCaptain(seasonId,membership.TeamSubmissionId,playerId,actor,now);
       }
       const add=(key,player,position,name)=>{
         if(!Number.isInteger(position)||position<0||position>4)fail('Select a roster slot from 1 to 5');

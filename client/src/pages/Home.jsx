@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowRight } from 'lucide-react';
 import LeaguePage from './LeaguePage';
 import HeroDisplay from '../components/HeroDisplay';
 import LeagueContentDashboard from '../components/LeagueContentDashboard';
 import DashboardDialog from '../components/DashboardDialog';
 import { useAuth } from '../context/AuthContext';
+import { surveyDate } from '../utils/surveyApi';
 import './Home.css';
 
 function Record({ label, value }) {
@@ -44,6 +46,12 @@ export default function Home() {
   if (error && !home) return <div className="ui-page" role="alert">{error}</div>;
   const leagueId = home.activeLeagueId || home.champion?.leagueId;
   const showChampion = !home.activeLeagueId && home.champion;
+  const openSurveys = home.openSurveys || [];
+  const showSurveys = openSurveys.length > 0;
+  const contentHeading = activeSection === 'content' && <header className="home-page-heading">
+    <p className="home-eyebrow">Around the League of Lads</p>
+    <p>Game results, player highlights, and recaps from around the league.</p>
+  </header>;
   function selectSection(section, focus = false) {
     setActiveSection(section);
     if (focus) document.getElementById(`home-${section}-tab`)?.focus();
@@ -59,14 +67,17 @@ export default function Home() {
   }
 
   return <div className={`ui-page home-page${activeSection === 'content' ? ' home-page-content' : ''}${showChampion ? ' home-page-champion' : ''}`}>
-    <div className="home-toolbar">
+    <div className={`home-toolbar${showSurveys ? ' has-open-surveys' : ''}`}>
     <a className="home-discord-button" href="https://discord.gg/Ua6Raevr6u" target="_blank" rel="noopener noreferrer">
       Join our Discord
     </a>
-    {activeSection === 'content' && <header className="home-page-heading">
-      <p className="home-eyebrow">Around the League of Lads</p>
-      <p>Game results, player highlights, and recaps from around the league.</p>
-    </header>}
+    {showSurveys ? <section className="home-survey-banners" aria-label="Open surveys">
+      {openSurveys.map(survey => <Link className="home-survey-banner" key={survey.id} to={`/surveys/${survey.id}`}>
+        <span className="home-survey-copy"><strong>{survey.title}</strong>
+          <small>Closes <time dateTime={survey.closesAt}>{surveyDate(survey.closesAt)}</time></small></span>
+        <span className="home-survey-cta">Take survey <ArrowRight size={17} aria-hidden="true" /></span>
+      </Link>)}
+    </section> : contentHeading}
     <div className="ui-tabs home-primary-tabs" role="tablist" aria-label="Homepage sections" onKeyDown={navigateTabs}>
       {[['league', 'League Info'], ['content', 'Content']].map(([section, label]) =>
         <button key={section} id={`home-${section}-tab`} type="button" role="tab" className="ui-tab"
@@ -77,6 +88,7 @@ export default function Home() {
     <section id="home-content-panel" role="tabpanel" aria-labelledby="home-content-tab"
       hidden={activeSection !== 'content'}>
     <div className="home-content-sections">
+    {showSurveys && contentHeading}
     {previewLeague && <div className="home-highlight-preview" role="status">
       <div><strong>Historical league preview</strong><p>Viewing results and highlights from league {previewLeague}.</p></div>
       <button type="button" onClick={() => {

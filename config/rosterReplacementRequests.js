@@ -25,8 +25,10 @@ export function createRosterReplacementRequests({db,schedules}) {
   initializeRosterReplacementRequests(db);
   const activeSeason=db.prepare(`SELECT SeasonId,LeagueName,ExternalLeagueId FROM LeagueSeasons WHERE Status='active'
     ORDER BY SeasonId DESC LIMIT 1`);
-  const captainTeams=db.prepare(`SELECT TeamSubmissionId,CAST(TeamName AS TEXT) AS TeamName FROM SeasonTeams
-    WHERE SeasonId=? AND CaptainId=? ORDER BY TeamName,TeamSubmissionId`);
+  const captainTeams=db.prepare(`SELECT t.TeamSubmissionId,CAST(t.TeamName AS TEXT) AS TeamName,t.CaptainId FROM SeasonTeams t
+    WHERE t.SeasonId=@seasonId AND (t.CaptainId=@actor OR EXISTS (
+      SELECT 1 FROM TeamCoCaptains c WHERE c.TeamSubmissionId=t.TeamSubmissionId AND c.PlayerId=@actor
+    )) ORDER BY t.TeamName,t.TeamSubmissionId`);
   const playerName=db.prepare('SELECT CAST(PlayerName AS TEXT) AS name FROM PlayerInfo WHERE PlayerId=?');
   const recordedMmr=db.prepare(`SELECT COALESCE(
     (SELECT ConfirmedMMR FROM SeasonPendingRosterSlots WHERE TeamSubmissionId=@team AND ConfirmedPlayerId=@player),
@@ -34,7 +36,7 @@ export function createRosterReplacementRequests({db,schedules}) {
   ) AS mmr`);
   const currentTeam=(teamKey,seasonId)=>db.prepare('SELECT 1 FROM SeasonTeams WHERE TeamSubmissionId=? AND SeasonId=?').get(teamKey,seasonId);
   const rosterFor=seasonId=>currentSeasonRoster(db,seasonId,'active');
-  const managedTeams=(seasonId,actor,roster)=>captainTeams.all(seasonId,actor)
+  const managedTeams=(seasonId,actor,roster)=>captainTeams.all({seasonId,actor})
     .filter(team=>roster.some(member=>member.TeamSubmissionId===team.TeamSubmissionId&&member.PlayerId===Number(actor)));
 
   function requireCaptain(actor,seasonId,teamKey) {
@@ -43,25 +45,44 @@ export function createRosterReplacementRequests({db,schedules}) {
     if(season?.SeasonId!==seasonId)fail('The active season changed. Refresh and try again.',409);
     const roster=rosterFor(seasonId);
     const team=managedTeams(seasonId,actor,roster).find(item=>item.TeamSubmissionId===teamKey);
-    if(!team)fail('Only the current captain can manage this team.',403);
+    if(!team)fail('Only a current captain can manage this team.',403);
     return {season,team,roster};
   }
 
   function overview(actor) {
     const season=activeSeason.get();
-    if(!season||!captainTeams.get(season.SeasonId,actor))return {teams:[]};
+    if(!season||!captainTeams.get({seasonId:season.SeasonId,actor}))return {teams:[]};
     const roster=rosterFor(season.SeasonId);
     const rosterSlots=schedules.rosterSlots(season.SeasonId);
     const history=db.prepare(`SELECT RequestId,OutgoingId,OutgoingName,IncomingId,IncomingName,Note,Status,CreatedAtUtc,DecidedAtUtc,Slot
       FROM RosterReplacementRequests WHERE SeasonId=? AND TeamKey=? ORDER BY RequestId DESC`);
+    const coCaptains=db.prepare('SELECT PlayerId FROM TeamCoCaptains WHERE TeamSubmissionId=? ORDER BY AddedAtUtc,PlayerId').pluck();
     const teams=managedTeams(season.SeasonId,actor,roster).map(team=>{
       const key=team.TeamSubmissionId,order=readRosterOrder(db,key);
       const slots=rosterSlots.filter(slot=>slot.teamKey===key).map(({slot,playerId,pending,name})=>({slot,playerId,pending,name}));
-      return {key,name:team.TeamName,order,slots,players:slots.filter(slot=>slot.playerId&&!slot.pending)
+      const activePlayers=slots.filter(slot=>slot.playerId&&!slot.pending);
+      return {key,name:team.TeamName,order,slots,captainId:team.CaptainId,
+        coCaptainIds:coCaptains.all(key).filter(id=>id!==team.CaptainId&&activePlayers.some(slot=>slot.playerId===id)),players:activePlayers
         .map(slot=>({id:slot.playerId,name:playerLabel(slot.playerId,slot.name),slot:slot.slot,
           position:order.indexOf(slot.slot)+1})).sort((a,b)=>a.position-b.position),requests:history.all(season.SeasonId,key)};
     });
-    return {season:{id:season.SeasonId,name:season.LeagueName},teams};
+    return {season:{id:season.SeasonId,name:season.LeagueName},teams,managerId:Number(actor)};
+  }
+
+  function setCoCaptain(actor,body,now=new Date()) {
+    const seasonId=positive(body.seasonId),teamKey=positive(body.teamKey),playerId=positive(body.playerId);
+    if(!playerId||typeof body.enabled!=='boolean')fail('Choose a player and a co-captain action.');
+    return db.transaction(()=>{
+      const {team,roster}=requireCaptain(actor,seasonId,teamKey);
+      if(playerId===Number(actor)||playerId===team.CaptainId)fail('Choose another teammate to change their co-captain access.');
+      if(!roster.some(member=>member.TeamSubmissionId===teamKey&&member.PlayerId===playerId))fail('Choose a confirmed player on this team.');
+      const changed=body.enabled
+        ? db.prepare('INSERT INTO TeamCoCaptains VALUES(?,?,?) ON CONFLICT(TeamSubmissionId,PlayerId) DO NOTHING').run(teamKey,playerId,now.toISOString())
+        : db.prepare('DELETE FROM TeamCoCaptains WHERE TeamSubmissionId=? AND PlayerId=?').run(teamKey,playerId);
+      if(changed.changes) {
+        schedules.audit('Team Co-Captain Changed',`${body.enabled?'Appointed':'Removed'} co-captain ${playerId} for team ${teamKey} in season ${seasonId} by ${actor}`);
+      }
+    }).immediate();
   }
 
   function reorder(actor,body) {
@@ -128,5 +149,5 @@ export function createRosterReplacementRequests({db,schedules}) {
     return {requestId,status:decision,changeId:request.changeId};
   }
 
-  return {overview,requireCaptain,reorder,submit,pending,decide};
+  return {overview,requireCaptain,setCoCaptain,reorder,submit,pending,decide};
 }

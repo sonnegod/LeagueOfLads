@@ -71,7 +71,7 @@ export default function TeamManagerPanel({data,onSubmitted}) {
         aria-pressed={section===key} onClick={()=>setSection(key)}>{label}</button>)}
     </div>
     {section==='schedule'?<TeamManagerSchedule key={team.key} season={data.season} team={team}/>:<>
-    <TeamManagerPositions key={`positions:${team.key}`} season={data.season} team={team} onSaved={onSubmitted}/>
+    <TeamManagerPositions key={`positions:${team.key}`} season={data.season} team={team} managerId={data.managerId} onSaved={onSubmitted}/>
     <ReplacementForm key={team.key} season={data.season} team={team} onSubmitted={onSubmitted}/>
     <section className="ui-panel roster-request-panel" aria-labelledby="team-request-history">
       <h2 id="team-request-history">Replacement requests</h2>

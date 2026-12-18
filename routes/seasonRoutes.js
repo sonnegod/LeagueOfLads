@@ -2,6 +2,7 @@ import express from 'express';
 import db from '../database.js';
 import { submissionsCsv } from '../config/submissionsCsv.js';
 import { createAdminScheduleRouter, createPublicScheduleRouter } from './seasonScheduleRoutes.js';
+import { readOpenSurveyLinks } from '../config/surveyStore.js';
 
 export const publicSeasonRoutes = express.Router();
 export const adminSeasonRoutes = express.Router();
@@ -38,7 +39,10 @@ function respond(res, error) {
 }
 
 publicSeasonRoutes.get('/seasonHome', (req, res) => {
-  try { return res.json(db.seasons.publicHome()); }
+  try {
+    res.set('Cache-Control','no-store');
+    return res.json({...db.seasons.publicHome(),openSurveys:readOpenSurveyLinks(db.db)});
+  }
   catch (error) { return respond(res, error); }
 });
 

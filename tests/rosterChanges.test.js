@@ -218,6 +218,15 @@ test('captain requests are scoped to their current roster and never expose recor
     assert.equal((await approve('210')).status,403);
     assert.equal((await approve('99')).status,200);
     assert.equal(f.league.prepare('SELECT PlayerId FROM TeamRosterPlayers WHERE TeamSubmissionId=21 AND Slot=1').pluck().get(),9999);
+    const grant=account=>fetch(base+'/co-captains',{method:'PUT',headers:{account,'Content-Type':'application/json'},
+      body:JSON.stringify({seasonId:2,teamKey:21,playerId:212,enabled:true})});
+    assert.equal((await grant('212')).status,403);
+    const access=await grant('210');
+    assert.equal(access.status,200);
+    assert.deepEqual((await access.json()).teams[0].coCaptainIds,[212]);
+    const delegated=await(await fetch(base,{headers:{account:'212'}})).json();
+    assert.equal(delegated.teams[0].key,21);
+    assert.equal(delegated.teams[0].captainId,210);
   }finally{if(server){server.closeAllConnections();await new Promise(done=>server.close(done));}f.close();}
 });
 
@@ -282,6 +291,35 @@ test('Team Manager positions reject another captain and stale orders, and preser
     assert.deepEqual(saved.slots,team.slots);
     assert.throws(()=>requests.reorder('210',body),/positions changed/);
     assert.equal(f.refreshes(),0);
+  }finally{f.close();}
+});
+
+test('co-captains share Team Manager access, lose it on roster departure and succeed a departing primary captain',()=>{
+  const f=fixture();
+  try {
+    const requests=replacementRequests(f);
+    const grant=(actor,playerId,enabled=true)=>requests.setCoCaptain(actor,{seasonId:2,teamKey:21,playerId,enabled},now);
+    assert.throws(()=>grant('211',212),{status:403});
+    assert.throws(()=>grant('210',220),/confirmed player on this team/);
+    assert.throws(()=>grant('210',210),/another teammate/);
+    grant('210',211);
+    grant('211',212);
+    assert.deepEqual(requests.overview('211').teams[0].coCaptainIds,[211,212]);
+    assert.ok(requests.submit('211',{...proposed,outgoingId:213},now));
+    grant('211',212,false);
+    assert.deepEqual(requests.overview('212').teams,[]);
+    grant('210',212);
+    replace(f);
+    assert.deepEqual(requests.overview('210').teams,[]);
+    const active=requests.overview('211').teams[0];
+    assert.equal(active.captainId,211);
+    assert.deepEqual(active.coCaptainIds,[212]);
+    assert.equal(new TeamRosterStore(f.league).forSubmission(21).CaptainId,211);
+    f.schedules.changeRoster(2,{playerId:212,fromTeamKey:21,effectiveAtUtc,reason:'Left the team'},'99',now);
+    assert.deepEqual(requests.overview('212').teams,[]);
+    f.schedules.changeRoster(2,{playerId:212,toTeamKey:21,slot:2,effectiveAtUtc:'2026-10-15T01:00:00Z',reason:'Rejoined the team'},'99',now);
+    assert.deepEqual(requests.overview('212').teams,[]);
+    assert.deepEqual(requests.overview('211').teams[0].coCaptainIds,[]);
   }finally{f.close();}
 });
 

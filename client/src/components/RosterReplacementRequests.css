@@ -9,6 +9,8 @@
 .team-manager-position>span:first-child{color:var(--muted-text);font-size:13px}
 .team-manager-position .roster-request-actions{flex-wrap:nowrap}
 .team-manager-position button{display:grid;place-items:center;width:36px;min-height:36px;padding:0}
+.team-manager-captain-label{display:block;margin-top:2px;font-size:11px;color:#fcd34d}
+.team-manager-captain-action.is-co-captain svg{color:#fcd34d;fill:currentColor}
 .roster-request-panel{min-width:0}
 .roster-request-panel>p{margin:10px 0 0}
 .roster-request-panel .roster-request-error{color:#fca5a5}

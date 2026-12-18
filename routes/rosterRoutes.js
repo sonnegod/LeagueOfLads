@@ -38,6 +38,10 @@ export function createTeamManagerRouter({league,requests,captainSchedules}) {
     next();
   });
   router.get('/',endpoint((req,res)=>res.json(requests.overview(req.rosterActor))));
+  router.put('/co-captains',endpoint((req,res)=>{
+    requests.setCoCaptain(req.rosterActor,req.body||{});
+    return res.json(requests.overview(req.rosterActor));
+  }));
   router.put('/positions',endpoint((req,res)=>{
     requests.reorder(req.rosterActor,req.body||{});
     return res.json(requests.overview(req.rosterActor));

@@ -40,7 +40,7 @@ export function deleteSeasonSignup(db,seasonId,teamId) {
       }
     }
     for(const table of ['SeasonPendingRosterSlots','TeamRosterDisplayOrder','TeamRosterMembershipHistory','TeamDiscordAliases',
-      'BettingOfficialOutcomes','SignupMMRs','TeamRosterPeriods','TeamRosterPlayers','SeasonTeamPlayers']) {
+      'BettingOfficialOutcomes','SignupMMRs','TeamCoCaptains','TeamRosterPeriods','TeamRosterPlayers','SeasonTeamPlayers']) {
       if(tables.has(table))db.prepare(`DELETE FROM ${table} WHERE TeamSubmissionId=?`).run(teamId);
     }
     db.prepare('DELETE FROM SeasonTeams WHERE SeasonId=? AND TeamSubmissionId=?').run(seasonId,teamId);
