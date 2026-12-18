@@ -20,11 +20,7 @@ export default function Home() {
     && Number.isSafeInteger(Number(requestedPreview)) && Number(requestedPreview) > 0 ? requestedPreview : null;
   const [home, setHome] = useState(null);
   const [error, setError] = useState('');
-  const [activeSection, setActiveSection] = useState('league');
   const [showChampionDetails, setShowChampionDetails] = useState(false);
-  useEffect(() => {
-    if (previewLeague) setActiveSection('content');
-  }, [previewLeague]);
   useEffect(() => {
     let active = true;
     async function load() {
@@ -44,45 +40,29 @@ export default function Home() {
   if (error && !home) return <div className="ui-page" role="alert">{error}</div>;
   const leagueId = home.activeLeagueId || home.champion?.leagueId;
   const showChampion = !home.activeLeagueId && home.champion;
-  function selectSection(section, focus = false) {
-    setActiveSection(section);
-    if (focus) document.getElementById(`home-${section}-tab`)?.focus();
-  }
-  function navigateTabs(event) {
-    const sections = ['league', 'content'];
-    let section;
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') section = sections[(sections.indexOf(activeSection) + 1) % 2];
-    else if (event.key === 'Home') section = sections[0];
-    else if (event.key === 'End') section = sections[1];
-    else return;
-    event.preventDefault(); selectSection(section, true);
-  }
 
-  return <div className={`ui-page home-page${activeSection === 'content' ? ' home-page-content' : ''}${showChampion ? ' home-page-champion' : ''}`}>
-    <div className="home-toolbar">
-    <a className="home-discord-button" href="https://discord.gg/Ua6Raevr6u" target="_blank" rel="noopener noreferrer">
-      Join our Discord
-    </a>
-    {activeSection === 'content' && <header className="home-page-heading">
-      <p className="home-eyebrow">Around the League of Lads</p>
-      <p>Game results, player highlights, and recaps from around the league.</p>
-    </header>}
-    <div className="ui-tabs home-primary-tabs" role="tablist" aria-label="Homepage sections" onKeyDown={navigateTabs}>
-      {[['league', 'League Info'], ['content', 'Content']].map(([section, label]) =>
-        <button key={section} id={`home-${section}-tab`} type="button" role="tab" className="ui-tab"
-          aria-selected={activeSection === section} aria-controls={`home-${section}-panel`}
-          tabIndex={activeSection === section ? 0 : -1} onClick={() => selectSection(section)}>{label}</button>)}
-    </div>
-    </div>
-    <section id="home-content-panel" role="tabpanel" aria-labelledby="home-content-tab"
-      hidden={activeSection !== 'content'}>
+  if (previewLeague) return <div className="ui-page home-page home-page-content">
     <div className="home-content-sections">
-    {previewLeague && <div className="home-highlight-preview" role="status">
-      <div><strong>Historical league preview</strong><p>Viewing results and highlights from league {previewLeague}.</p></div>
-      <button type="button" onClick={() => {
-        const next = new URLSearchParams(searchParams); next.delete('previewLeague'); setSearchParams(next);
-      }}>Exit preview</button>
-    </div>}
+      <div className="home-highlight-preview" role="status">
+        <div><strong>Historical league preview</strong><p>Viewing results and highlights from league {previewLeague}.</p></div>
+        <button type="button" onClick={() => {
+          const next = new URLSearchParams(searchParams);
+          next.delete('previewLeague');
+          setSearchParams(next);
+        }}>Exit preview</button>
+      </div>
+      <LeagueContentDashboard key={previewLeague} previewLeague={previewLeague}
+        emptyState={<p>No highlights are available in this preview yet. Build the league preview, then refresh this page.</p>} />
+    </div>
+  </div>;
+
+  return <div className={`ui-page home-page${showChampion ? ' home-page-champion' : ''}`}>
+    <header className="home-toolbar">
+      <h1 className="home-season-title">{home.leagueName || 'League of Lads'}</h1>
+      <a className="home-discord-button" href="https://discord.gg/Ua6Raevr6u" target="_blank" rel="noopener noreferrer">
+        Join our Discord
+      </a>
+    </header>
     <div className="home-announcements">
     {home.signup && <section className="home-signup-hero home-signup-ribbon">
       <div className="home-signup-copy"><p className="home-eyebrow">Signups are open</p>
@@ -107,11 +87,6 @@ export default function Home() {
       <button type="button" onClick={() => setShowChampionDetails(true)}>Meet the champions</button>
     </section>}
     </div>
-    <LeagueContentDashboard key={previewLeague || 'published'} previewLeague={previewLeague} emptyState={<>
-      <p>{previewLeague ? 'No highlights are available in this preview yet. Build the league preview, then refresh this page.'
-        : 'Highlights and recaps will appear here as league games are played.'}</p>
-      {!previewLeague && <button type="button" onClick={() => selectSection('league', true)}>Explore League Info</button>}
-    </>} />
     {showChampion && showChampionDetails && <DashboardDialog title="League champions" onClose={() => setShowChampionDetails(false)}>
     <section className="home-champion-hero">
       <p className="home-eyebrow">League champions</p>
@@ -155,22 +130,13 @@ export default function Home() {
         </div>
       </div>}
     </section></DashboardDialog>}
-    {!home.activeLeagueId && !home.signup && !home.champion && <section className="home-offseason-empty">
-      <h2>Next league coming soon</h2>
-      <p>Check back for the next signup announcement.</p>
-    </section>}
-    </div>
-    </section>
-    <section id="home-league-panel" role="tabpanel" aria-labelledby="home-league-tab"
-      hidden={activeSection !== 'league'}>
-      {activeSection === 'league' && (leagueId ? <LeaguePage key={leagueId} leagueIdOverride={leagueId}
-        stageTabsFirst defaultToCurrentStage alwaysShowGroups showRecentSeries={false} />
-        : <div className="home-offseason-empty">
-          <h2>{home.signup ? 'The next league is taking shape' : 'No active league yet'}</h2>
-          <p>{home.signup ? 'League details will appear here once the season is ready.'
-            : 'Explore previous seasons while we wait for the next league.'}</p>
-          <Link to="/league">Browse leagues</Link>
-        </div>)}
-    </section>
+    {leagueId ? <LeaguePage key={leagueId} leagueIdOverride={leagueId}
+      stageTabsFirst defaultToCurrentStage alwaysShowGroups showRecentSeries={false} showHeading={false} />
+      : <div className="home-offseason-empty">
+        <h2>{home.signup ? 'The next league is taking shape' : 'No active league yet'}</h2>
+        <p>{home.signup ? 'League details will appear here once the season is ready.'
+          : 'Explore previous seasons while we wait for the next league.'}</p>
+        <Link to="/league">Browse leagues</Link>
+      </div>}
   </div>;
 }

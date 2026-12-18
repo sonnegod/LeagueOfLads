@@ -982,6 +982,7 @@ export default class SeasonStore {
     const current = this.current();
     const completed = this.lastEnded();
     return { activeLeagueId: current?.Status === 'active' ? current.ExternalLeagueId : null,
+      leagueName: current?.LeagueName || completed?.LeagueName || null,
       signup: current?.Status === 'signup_open' ? {
         seasonId: current.SeasonId, title: current.SignupTitle,
         description: current.SignupDescription,

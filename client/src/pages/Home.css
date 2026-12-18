@@ -2,27 +2,20 @@
 .ui-page.home-page-content { padding-bottom: 1rem !important; }
 .app-shell:has(.home-page-content) { display: flow-root; }
 .ui-page.home-page-champion { max-width: none; }
-.home-toolbar { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: .6rem 1rem; margin-bottom: 1rem; }
+.home-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .75rem 1rem; margin-bottom: 1rem; }
+.content .home-page > .home-toolbar > h1.home-season-title { margin: 0; overflow-wrap: anywhere; }
 .home-discord-button { display: inline-flex; align-items: center; justify-content: center; flex: none;
   min-height: 40px; padding: .55rem 1rem; border: 1px solid #7983f5; border-radius: 8px;
   background: #5865f2; color: #fff; font-size: .9rem; font-weight: 700; text-decoration: none; }
 .home-discord-button:hover { background: #4752c4; color: #fff; }
 .home-discord-button:focus-visible { outline: 2px solid #c7d2fe; outline-offset: 3px; }
-.home-toolbar .home-page-heading { flex: 1; min-width: 0; margin: 0; }
-.home-page-heading { margin-bottom: 1.25rem; }
-.home-page-heading h1 { margin: .35rem 0 .5rem; }
-.home-page-content .home-page-heading { margin: 0; }
-.home-page-content .home-page-heading h1 { margin: 0 0 .25rem !important; font-size: 1.6rem !important; }
-.home-toolbar .home-primary-tabs { margin: 0 0 0 auto; flex: none; align-self: flex-start; width: auto; max-width: 100%; padding: .2rem; }
-.home-page-content .home-toolbar .home-primary-tabs .ui-tab { padding: .4rem .8rem !important; min-height: 32px; }
-.home-page-heading > p:last-child { margin: 0; color: var(--muted-text, #94a3b8); }
 .home-content-sections { display: grid; gap: .8rem; min-width: 0; }
 .home-content-sections > .league-highlights { margin: 0; }
 .home-highlight-preview { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
   gap: .5rem; padding: .5rem .8rem; border: 1px solid #a78bfa; border-radius: 10px; background: #a78bfa15; font-size: .8rem; }
 .home-highlight-preview p { display: inline; margin-left: .6rem; color: var(--muted-text, #94a3b8); }
 .home-highlight-preview button { min-height: 28px !important; padding: .3rem .65rem; font-size: .75rem; }
-.home-announcements { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: .8rem; }
+.home-announcements { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: .8rem; margin-bottom: 1rem; }
 .home-announcements:empty { display: none; }
 .home-announcements .home-signup-ribbon, .home-champion-ribbon { display: flex; justify-content: space-between; align-items: center;
   gap: 1rem; padding: .75rem 1rem; border: 1px solid #9a774c80; border-radius: 10px; background: var(--surface, #101827); }
@@ -38,7 +31,7 @@
 .home-champion-ribbon a { color: #e3bd7d; }
 .home-champion-ribbon button { flex: none; font-size: .8rem; }
 .home-signup-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
-.home-page #home-league-panel > .league-page { max-width: none; padding: 0 !important; }
+.home-page > .league-page { max-width: none; padding: 0 !important; }
 .home-signup-hero, .home-champion-hero, .home-offseason-empty {
   border: 1px solid var(--border, #344); border-radius: 16px;
   padding: clamp(1.5rem, 4vw, 3rem); background: var(--surface, #101827);
@@ -101,10 +94,7 @@
 .home-champion-player-hero small { color: var(--muted-text, #a8b2c5); }
 
 @media (max-width: 767px) {
-  .home-toolbar { align-items: start; }
   .home-champion-ribbon { flex-wrap: wrap; }
   .home-page { padding: 12px !important; }
   .home-page h2 { margin: 0 0 12px; font-size: 1.35rem; }
-  .home-tabs { max-width: 100%; gap: 8px !important; overflow-x: auto; padding-bottom: 4px; }
-  .home-tabs button { min-height: 44px; flex: 0 0 auto; }
 }

@@ -21,7 +21,8 @@ export default function LeaguePage({
   defaultToCurrentStage = false,
   alwaysShowGroups = false,
   showRecentSeries = true,
-  showHighlights = false
+  showHighlights = false,
+  showHeading = true
 }) {
   const { leagueId: routeLeagueId } = useParams();
   const leagueId = leagueIdOverride || routeLeagueId;
@@ -143,7 +144,7 @@ export default function LeaguePage({
 
   return (
     <div className="league-page" style={{ padding: "1rem", overflowX: activeTab === 'group' ? 'clip' : 'auto' }}>
-      <h1>{league[0].LeagueName}</h1>
+      {showHeading && <h1>{league[0].LeagueName}</h1>}
       {showHighlights && <LeagueHighlightsFeed key={leagueId} leagueId={leagueId} />}
 
       {/* Tabs */}
