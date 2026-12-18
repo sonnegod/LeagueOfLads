@@ -4,7 +4,7 @@ import {useLocation} from 'react-router-dom';
 export default function MatchResultsUpdates() {
   const {pathname}=useLocation();
   useEffect(()=>{
-    if(!/^\/(live|league|team|match|series|betting|dashboard|admin)(\/|$)/.test(pathname))return;
+    if(pathname!=='/'&&!/^\/(live|league|team|match|series|betting|dashboard|admin)(\/|$)/.test(pathname))return;
     let source,revision=null,disposed=false,timer;
     function notify(){if(!document.hidden)window.dispatchEvent(new Event('league-results:changed'));}
     function connect() {
