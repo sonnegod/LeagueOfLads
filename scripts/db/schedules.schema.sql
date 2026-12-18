@@ -42,6 +42,10 @@ CREATE TABLE IF NOT EXISTS SeasonRosterChanges (
   Kind TEXT NOT NULL CHECK(Kind IN ('permanent','data_correction')), Reason TEXT NOT NULL,
   ActorId TEXT, CreatedAtUtc TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS TeamCoCaptains (
+  TeamSubmissionId INTEGER NOT NULL, PlayerId INTEGER NOT NULL, AddedAtUtc TEXT NOT NULL,
+  PRIMARY KEY(TeamSubmissionId,PlayerId)
+);
 CREATE TABLE IF NOT EXISTS TeamRosterMembershipHistory (
   MembershipId INTEGER PRIMARY KEY AUTOINCREMENT, TeamSubmissionId INTEGER NOT NULL, PlayerId INTEGER NOT NULL,
   Slot INTEGER NOT NULL, EffectiveFromUtc TEXT NOT NULL, EffectiveToUtc TEXT, FromEstimated INTEGER NOT NULL DEFAULT 0,

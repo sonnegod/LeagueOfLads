@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowRight } from 'lucide-react';
 import LeaguePage from './LeaguePage';
 import HeroDisplay from '../components/HeroDisplay';
 import LeagueContentDashboard from '../components/LeagueContentDashboard';
 import DashboardDialog from '../components/DashboardDialog';
 import { useAuth } from '../context/AuthContext';
+import { surveyDate } from '../utils/surveyApi';
 import './Home.css';
 
 function Record({ label, value }) {
@@ -40,6 +42,8 @@ export default function Home() {
   if (error && !home) return <div className="ui-page" role="alert">{error}</div>;
   const leagueId = home.activeLeagueId || home.champion?.leagueId;
   const showChampion = !home.activeLeagueId && home.champion;
+  const openSurveys = home.openSurveys || [];
+  const showSurveys = openSurveys.length > 0;
 
   if (previewLeague) return <div className="ui-page home-page home-page-content">
     <div className="home-content-sections">
@@ -57,8 +61,15 @@ export default function Home() {
   </div>;
 
   return <div className={`ui-page home-page${showChampion ? ' home-page-champion' : ''}`}>
-    <header className="home-toolbar">
+    <header className={`home-toolbar${showSurveys ? ' has-open-surveys' : ''}`}>
       <h1 className="home-season-title">{home.leagueName || 'League of Lads'}</h1>
+      {showSurveys && <section className="home-survey-banners" aria-label="Open surveys">
+        {openSurveys.map(survey => <Link className="home-survey-banner" key={survey.id} to={`/surveys/${survey.id}`}>
+          <span className="home-survey-copy"><strong>{survey.title}</strong>
+            <small>Closes <time dateTime={survey.closesAt}>{surveyDate(survey.closesAt)}</time></small></span>
+          <span className="home-survey-cta">Take survey <ArrowRight size={17} aria-hidden="true" /></span>
+        </Link>)}
+      </section>}
       <a className="home-discord-button" href="https://discord.gg/Ua6Raevr6u" target="_blank" rel="noopener noreferrer">
         Join our Discord
       </a>

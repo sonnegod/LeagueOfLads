@@ -20,7 +20,7 @@ const endpoint=fn=>(req,res)=>{
 };
 
 // Mounted behind checkAdmin. Scheduling access does not grant betting management.
-export function createAdminMatchRouter({league,schedules,includeLocalTests=false,loadDraft=async id=>{
+export function createAdminMatchRouter({league,schedules,captainSchedules,includeLocalTests=false,loadDraft=async id=>{
   const response=await fetchOpenDota(`https://api.opendota.com/api/matches/${id}`,{db:league,signal:AbortSignal.timeout(20000)});
   if(!response.ok)fail('Could not retrieve the draft match from OpenDota. Try again later.',502);
   return response.json();
@@ -137,9 +137,16 @@ export function createAdminMatchRouter({league,schedules,includeLocalTests=false
         .all().map(s=>({seasonId:s.SeasonId,name:s.LeagueName,status:s.Status})),
       teams:sid?schedules.teams(sid).map(t=>({teamKey:t.TeamSubmissionId,name:t.TeamName,teamId:t.ExternalTeamId})):[],
       events:sid?schedules.list(sid,{includeLocalTests}):[],
+      ...(captainSchedules?{captainRequests:sid?captainSchedules.pending(sid):[]}:{}),
       messages:sid?league.prepare(`SELECT MessageId,ChannelId,AuthoredAtUtc,EditedAtUtc,Content,DisplayContent,ParseStatus,IssueCode,EventId,Deleted
         FROM ScheduleMessages WHERE ParseStatus='needs_review' AND Deleted=0 AND DismissedAtUtc IS NULL AND SeasonId=? ORDER BY LastSeenAtUtc DESC LIMIT 50`).all(sid):[],
       aliases:sid?league.prepare('SELECT RoleId,TeamSubmissionId FROM TeamDiscordAliases WHERE SeasonId=?').all(sid):[]});
+  }));
+  if(captainSchedules)router.post('/seasons/:seasonId/captain-requests/:requestId/decision',endpoint((req,res)=>{
+    const seasonId=positive(req.params.seasonId),requestId=positive(req.params.requestId),actor=requestAccountId(req);
+    if(!seasonId||!requestId)fail('Select a schedule request.');
+    if(!actor)fail('Sign in to review this request.',401);
+    return res.json(captainSchedules.decide(seasonId,requestId,req.body?.decision,actor));
   }));
   router.post('/seasons/:seasonId/events',endpoint((req,res)=>{
     const sid=positive(req.params.seasonId);if(!sid)fail('Invalid season');let parsed={};

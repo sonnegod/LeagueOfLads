@@ -9,6 +9,17 @@
   background: #5865f2; color: #fff; font-size: .9rem; font-weight: 700; text-decoration: none; }
 .home-discord-button:hover { background: #4752c4; color: #fff; }
 .home-discord-button:focus-visible { outline: 2px solid #c7d2fe; outline-offset: 3px; }
+.home-toolbar.has-open-surveys { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; align-items: start; }
+.home-survey-banners { display: grid; gap: .5rem; min-width: 0; }
+.home-survey-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  min-width: 0; min-height: 68px; gap: .5rem 1rem; padding: .75rem 1rem; border: 1px solid #3d739d; border-radius: 10px;
+  background: linear-gradient(105deg, #193b59, #14283b); color: #f1f7ff; text-decoration: none; }
+.home-survey-banner:hover { border-color: #85c8fc; background: linear-gradient(105deg, #214a70, #19324b); color: #fff; }
+.home-survey-banner:focus-visible { outline: 2px solid #93c5fd; outline-offset: 3px; }
+.home-survey-copy { display: grid; gap: .15rem; min-width: 0; flex: 1 1 9rem; overflow-wrap: anywhere; }
+.home-survey-copy strong { font-size: 1.01rem; }
+.home-survey-copy small { color: #bfd5ed; font-size: .78rem; }
+.home-survey-cta { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; font-size: .85rem; font-weight: 700; color: #d9eeff; }
 .home-content-sections { display: grid; gap: .8rem; min-width: 0; }
 .home-content-sections > .league-highlights { margin: 0; }
 .home-highlight-preview { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
@@ -94,6 +105,8 @@
 .home-champion-player-hero small { color: var(--muted-text, #a8b2c5); }
 
 @media (max-width: 767px) {
+  .home-toolbar.has-open-surveys { grid-template-columns: minmax(0, 1fr) auto; }
+  .home-survey-banners { grid-column: 1 / -1; grid-row: 2; }
   .home-champion-ribbon { flex-wrap: wrap; }
   .home-page { padding: 12px !important; }
   .home-page h2 { margin: 0 0 12px; font-size: 1.35rem; }

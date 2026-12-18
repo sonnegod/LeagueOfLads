@@ -28,6 +28,24 @@
 .survey-list{list-style:none;margin:0;padding:0}
 .survey-list li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-3) 0;border-top:1px solid var(--border)}
 .survey-list small{display:block;margin-top:4px;color:var(--muted-text)}
+.survey-chart-guide{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--space-2);margin-bottom:var(--space-3)}
+.survey-vote-legend{display:flex;flex-wrap:wrap;gap:.4rem 1rem;list-style:none;padding:0;margin:0;color:var(--muted-text);font-size:.82rem}
+.survey-vote-legend li{display:flex;align-items:center;gap:.35rem}
+.survey-vote-swatch{width:.65rem;height:.65rem;border-radius:2px}
+.survey-vote-chart{display:grid;gap:var(--space-3);list-style:none;padding:0;margin:0}
+.survey-vote-label{display:grid;grid-template-columns:2.25rem minmax(0,1fr) auto;align-items:baseline;gap:var(--space-2);margin-bottom:.3rem;font-size:.875rem}
+.survey-vote-rank{color:var(--muted-text);font-variant-numeric:tabular-nums}
+.survey-vote-total{white-space:nowrap;color:var(--text);font-weight:650;font-variant-numeric:tabular-nums}
+.survey-vote-track{display:flex;height:.72rem;background:#233247;border-radius:5px;overflow:hidden}
+.survey-vote-track span{flex:none}
+:is(.survey-vote-swatch,.survey-vote-track span).place-1{background:#60a5fa}
+:is(.survey-vote-swatch,.survey-vote-track span).place-2{background:#34d399}
+:is(.survey-vote-swatch,.survey-vote-track span).place-3{background:#fbbf24}
+.survey-question-details{margin-top:var(--space-3)}
+.survey-question-details summary{cursor:pointer;font-size:.875rem}
+.survey-question-details .survey-table-scroll{margin-top:var(--space-2)}
+.survey-text-answers{list-style:none;margin:var(--space-2) 0 0;padding:0}
+.survey-text-answers li{padding:var(--space-2) 0;border-top:1px solid var(--border);white-space:pre-wrap}
 .survey-table-scroll{overflow:auto}
 .survey-table-scroll table{width:100%;font-variant-numeric:tabular-nums}
 .survey-table-scroll td:not(:nth-child(2)),.survey-table-scroll th:not(:nth-child(2)){text-align:right}

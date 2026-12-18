@@ -1,4 +1,6 @@
 import {ensureMatchResultsSchema,hasTable,resultsChanged} from './matchResultsSchema.js';
+import {markBettingDirty} from '../betting/refreshQueue.js';
+import {playoffMatches,playoffHasResult} from '../shared/playoffBracket.js';
 
 const nyDay=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
 export const stageCode=stage=>({regular:'g',playoff:'p',tiebreaker:'t'})[stage]||stage;
@@ -19,8 +21,8 @@ export function seriesFormat(db,leagueId,stage,teams,event=null,seriesId=null) {
   if(stageCode(stage)==='p') {
     const row=hasTable(db,'PlayoffBracket')?db.prepare('SELECT PlayoffStructure FROM PlayoffBracket WHERE LeagueId=?').get(leagueId):null;
     const bracket=row?JSON.parse(row.PlayoffStructure):null;
-    const all=[...(bracket?.upperBracket||[]),...(bracket?.lowerBracket||[]),{matches:bracket?.grandFinals||[]}].flatMap(r=>r.matches||[]);
-    const used=seriesId&&all.find(m=>Number(m.seriesId)===seriesId);
+    const all=playoffMatches(bracket);
+    const used=seriesId&&all.find(m=>Number(m.seriesId)===seriesId&&pair(m.team1Id,m.team2Id,...teams));
     const available=all.filter(m=>!m.seriesId&&pair(m.team1Id,m.team2Id,...teams));
     const match=used||(available.length===1?available[0]:null);
     const final=match&&(bracket?.grandFinals||[]).some(m=>m.id===match.id);
@@ -38,15 +40,18 @@ export function associateTrackedSeries(db,tracked,now=new Date()) {
   if(tracked.SeriesId)return {seriesId:tracked.SeriesId,eventId:tracked.EventId};
   if(!tracked.TeamRad||!tracked.TeamDire||tracked.TeamRad===tracked.TeamDire)return {issue:'Team IDs are missing or identical'};
   const start=new Date(tracked.StartedAt||tracked.FirstSeenAt);
+  // A scheduling post can carry a stale stage. The match's league stage controls classification.
+  const stage=tracked.Stage;
   let fixtures=[];
   if(hasTable(db,'ScheduledEvents'))fixtures=db.prepare(`SELECT e.* FROM ScheduledEvents e
     JOIN LeagueSeasons s USING(SeasonId) JOIN SeasonTeams a ON a.TeamSubmissionId=e.Team1Key
-    JOIN SeasonTeams b ON b.TeamSubmissionId=e.Team2Key WHERE s.ExternalLeagueId=?
+    JOIN SeasonTeams b ON b.TeamSubmissionId=e.Team2Key WHERE s.ExternalLeagueId=? AND e.Stage=?
     AND ((a.ExternalTeamId=? AND b.ExternalTeamId=?) OR (a.ExternalTeamId=? AND b.ExternalTeamId=?))
-    AND e.Status NOT IN ('cancelled','replaced','forfeit') AND (e.SourceMessageId IS NULL OR e.SourceMessageId NOT LIKE 'local-test:%')`).all(tracked.LeagueId,tracked.TeamRad,tracked.TeamDire,tracked.TeamDire,tracked.TeamRad)
+    AND (e.SeriesId IS NULL OR EXISTS (SELECT 1 FROM SeriesInfo WHERE SeriesId=e.SeriesId AND Stage=?))
+    AND e.Status NOT IN ('cancelled','replaced','forfeit') AND (e.SourceMessageId IS NULL OR e.SourceMessageId NOT LIKE 'local-test:%')`).all(tracked.LeagueId,stageName(stage),tracked.TeamRad,tracked.TeamDire,tracked.TeamDire,tracked.TeamRad,stage)
     .filter(e=>Math.abs(Date.parse(e.ScheduledStartUtc)-start.getTime())<=12*3600000);
   if(fixtures.length>1)return {issue:'Multiple scheduled fixtures match these teams and start time'};
-  const event=fixtures[0],stage=event?stageCode(event.Stage):tracked.Stage;
+  const event=fixtures[0];
   if(event?.Status==='needs_review')return {issue:'The scheduled fixture needs review before automatic pairing'};
   let seriesId=event?.SeriesId;
   if(!seriesId) {
@@ -78,14 +83,13 @@ export function refreshSeriesLifecycle(db,seriesId,now=new Date()) {
   ensureMatchResultsSchema(db);
   const series=db.prepare('SELECT * FROM SeriesInfo WHERE SeriesId=?').get(seriesId);
   if(!series)return null;
+  const fixture=hasTable(db,'ScheduledEvents')?db.prepare("SELECT * FROM ScheduledEvents WHERE SeriesId=? AND Stage=? AND Status NOT IN ('replaced','cancelled','forfeit')").get(seriesId,stageName(series.Stage)):null;
   let lifecycle=db.prepare('SELECT * FROM SeriesLifecycle WHERE SeriesId=?').get(seriesId);
   if(!lifecycle) {
-    const event=hasTable(db,'ScheduledEvents')?db.prepare("SELECT * FROM ScheduledEvents WHERE SeriesId=? AND Status NOT IN ('replaced','cancelled','forfeit')").get(seriesId):null;
-    const format=seriesFormat(db,series.LeagueId,series.Stage,[series.Team1,series.Team2],event,seriesId);
-    db.prepare('INSERT INTO SeriesLifecycle(SeriesId,EventId,BestOf,FormatSource,BracketMatchId,UpdatedAt) VALUES(?,?,?,?,?,?)').run(seriesId,event?.EventId||null,format.bestOf,format.source,format.bracketMatchId||null,now.toISOString());
+    const format=seriesFormat(db,series.LeagueId,series.Stage,[series.Team1,series.Team2],fixture,seriesId);
+    db.prepare('INSERT INTO SeriesLifecycle(SeriesId,EventId,BestOf,FormatSource,BracketMatchId,UpdatedAt) VALUES(?,?,?,?,?,?)').run(seriesId,fixture?.EventId||null,format.bestOf,format.source,format.bracketMatchId||null,now.toISOString());
     lifecycle=db.prepare('SELECT * FROM SeriesLifecycle WHERE SeriesId=?').get(seriesId);
   }
-  const fixture=hasTable(db,'ScheduledEvents')?db.prepare("SELECT * FROM ScheduledEvents WHERE SeriesId=? AND Status NOT IN ('replaced','cancelled','forfeit')").get(seriesId):null;
   if(fixture&&(fixture.BestOf!==lifecycle.BestOf||fixture.EventId!==lifecycle.EventId)) {
     db.prepare("UPDATE SeriesLifecycle SET EventId=?,BestOf=?,FormatSource='fixture' WHERE SeriesId=?").run(fixture.EventId,fixture.BestOf,seriesId);
     lifecycle={...lifecycle,EventId:fixture.EventId,BestOf:fixture.BestOf,FormatSource:'fixture'};
@@ -148,7 +152,7 @@ export function closeNightlySeries(db,leagueId,now=new Date()) {
 export function advanceCompletedPlayoffSeries(db,leagueId,now=new Date()) {
   if(!hasTable(db,'PlayoffBracket'))return;
   const row=db.prepare('SELECT PlayoffStructure FROM PlayoffBracket WHERE LeagueId=?').get(leagueId);if(!row)return;
-  const bracket=JSON.parse(row.PlayoffStructure),matches=[...(bracket.upperBracket||[]),...(bracket.lowerBracket||[]),{matches:bracket.grandFinals||[]}].flatMap(round=>round.matches||[]);
+  const bracket=JSON.parse(row.PlayoffStructure),matches=playoffMatches(bracket);
   let changed=false;
   for(const match of matches) {
     if(!match.team1Id||!match.team2Id||match.seriesId)continue;
@@ -166,4 +170,38 @@ export function advanceCompletedPlayoffSeries(db,leagueId,now=new Date()) {
     }
   }
   if(changed)db.prepare('UPDATE PlayoffBracket SET PlayoffStructure=? WHERE LeagueId=?').run(JSON.stringify(bracket),leagueId);
+}
+
+export function repairPlayoffSeriesStage(db,seriesId,now=new Date()) {
+  ensureMatchResultsSchema(db);
+  return db.transaction(()=>{
+    const series=db.prepare('SELECT s.* FROM SeriesInfo s JOIN LeagueInfo l USING(LeagueId) WHERE s.SeriesId=? AND l.Active=1').get(seriesId);
+    if(!series)throw new Error('Select a series in the active league.');
+    const matches=db.prepare('SELECT DISTINCT MatchId FROM SeriesMatch WHERE SeriesId=?').all(seriesId);
+    if(!matches.length||matches.some(({MatchId})=>stageForLeagueMatch(db,series.LeagueId,MatchId)!=='p'))
+      throw new Error('Every game in the series must be after the playoff stage boundary.');
+    const format=seriesFormat(db,series.LeagueId,'p',[series.Team1,series.Team2],null,seriesId);
+    if(!format.bracketMatchId||![3,5].includes(format.bestOf))throw new Error('This series needs a unique playoff matchup with a configured format.');
+    const competing=db.prepare(`SELECT 1 FROM SeriesLifecycle l JOIN SeriesInfo s USING(SeriesId)
+      WHERE s.LeagueId=? AND s.Stage='p' AND l.BracketMatchId=? AND s.SeriesId<>?`).get(series.LeagueId,format.bracketMatchId,seriesId);
+    if(competing)throw new Error('Another playoff series already claims this bracket matchup.');
+    if(series.Stage==='p')return refreshSeriesLifecycle(db,seriesId,now);
+    db.prepare("UPDATE SeriesInfo SET Stage='p' WHERE SeriesId=?").run(seriesId);
+    db.prepare(`INSERT INTO SeriesLifecycle(SeriesId,BestOf,FormatSource,BracketMatchId,UpdatedAt)
+      VALUES(?,?,?,?,?) ON CONFLICT(SeriesId) DO UPDATE SET EventId=NULL,BestOf=excluded.BestOf,
+      FormatSource=excluded.FormatSource,BracketMatchId=excluded.BracketMatchId,UpdatedAt=excluded.UpdatedAt`)
+      .run(seriesId,format.bestOf,format.source,format.bracketMatchId,now.toISOString());
+    const state=refreshSeriesLifecycle(db,seriesId,now);
+    if(state.Status==='needs_review')throw new Error('The imported games conflict with the playoff series format.');
+    const {PlayoffStructure}=db.prepare('SELECT PlayoffStructure FROM PlayoffBracket WHERE LeagueId=?').get(series.LeagueId);
+    const matchup=playoffMatches(JSON.parse(PlayoffStructure)).find(match=>String(match.id)===format.bracketMatchId);
+    const score=matchup.team1Id===series.Team1?[state.Team1Wins,state.Team2Wins]:[state.Team2Wins,state.Team1Wins];
+    if(playoffHasResult(matchup)&&(Number(matchup.team1Score||0)!==score[0]||Number(matchup.team2Score||0)!==score[1]))
+      throw new Error('The imported games disagree with the score saved in the bracket.');
+    db.prepare("UPDATE TrackedLeagueMatches SET Stage='p',EventId=? WHERE SeriesId=?").run(state.EventId,seriesId);
+    advanceCompletedPlayoffSeries(db,series.LeagueId,now);
+    if(hasTable(db,'BettingRefreshState'))markBettingDirty(db,now,{refreshAnalytics:true});
+    resultsChanged(db);
+    return state;
+  }).immediate();
 }

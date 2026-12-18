@@ -25,6 +25,12 @@ function metadata(row, now) {
     status:time < row.OpensAtUtc ? 'upcoming' : time >= row.ClosesAtUtc ? 'closed' : 'open'};
 }
 
+export function readOpenSurveyLinks(db,now=new Date()) {
+  const time = now.toISOString();
+  return db.prepare(`SELECT SurveyId AS id,Title AS title,ClosesAtUtc AS closesAt FROM Surveys
+    WHERE OpensAtUtc<=? AND ClosesAtUtc>? ORDER BY ClosesAtUtc,CreatedAtUtc,SurveyId`).all(time,time);
+}
+
 export function createSurveyStore(db,{secret,audit=()=>{}}) {
   db.exec(`CREATE TABLE IF NOT EXISTS Surveys (
     SurveyId TEXT PRIMARY KEY, Title TEXT NOT NULL, RequireSignIn INTEGER NOT NULL, Anonymous INTEGER NOT NULL,

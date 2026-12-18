@@ -5,12 +5,14 @@ import {useAuth} from '../context/AuthContext';
 import NameChangeDashboard from '../components/NameChangeDashboard';
 import {PersonalStats} from '../components/PersonalStats';
 import SeasonBettingAccount from '../components/SeasonBettingAccount';
+import TeamManagerPanel from '../components/TeamManagerPanel';
 import './PlayerDashboard.css';
 
 export default function Dashboard() {
   const {user,setUser,loading:authLoading}=useAuth();
   const [activeTab,setActiveTab]=useState('overview'),[editingName,setEditingName]=useState(false);
   const [data,setData]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[refresh,setRefresh]=useState(0);
+  const [teamManager,setTeamManager]=useState(null);
   const accountId=user?.accountId;
   useEffect(()=>{
     if(!accountId)return;
@@ -22,12 +24,23 @@ export default function Dashboard() {
       .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return()=>controller.abort();
   },[accountId,refresh]);
+  useEffect(()=>{
+    if(!accountId)return;
+    const controller=new AbortController();
+    fetch('/api/team-manager',{signal:controller.signal}).then(response=>response.ok?response.json():null)
+      .then(result=>{if(result&&!controller.signal.aborted)setTeamManager({accountId,...result});})
+      .catch(()=>{});
+    return()=>controller.abort();
+  },[accountId]);
   if(authLoading)return <div className="ui-page" role="status">Loading your dashboard…</div>;
   if(!user)return <div className="ui-page player-dashboard"><section className="ui-panel player-dashboard-signed-out">
     <h1>Your player dashboard</h1><p>Sign in to see your league record, manage your league name, and track your season bets.</p>
     <a className="player-dashboard-primary-link" href="/api/auth/steam">Sign in with Steam <ArrowUpRight size={17} aria-hidden="true" /></a>
   </section></div>;
   const name=user.leagueName||data?.player?.name||user.personaname;
+  const canManageTeam=teamManager?.accountId===accountId&&Boolean(teamManager?.teams.length);
+  const tab=activeTab==='teamManager'&&!canManageTeam?'overview':activeTab;
+  const tabs=[['overview','Overview'],['betting','Betting'],...(canManageTeam?[['teamManager','Team Manager']]:[])];
   return <div className="ui-page player-dashboard">
     <header className="player-dashboard-header">
       <div className="player-dashboard-identity">
@@ -49,10 +62,11 @@ export default function Dashboard() {
       }} />
     </section>}
     <div className="player-dashboard-navigation">
-      <div className="ui-tabs" aria-label="Dashboard sections">{[['overview','Overview'],['betting','Betting']].map(([key,label])=>
-        <button type="button" className="ui-tab" key={key} aria-pressed={activeTab===key} onClick={()=>setActiveTab(key)}>{label}</button>)}</div>
+      <div className="ui-tabs" aria-label="Dashboard sections">{tabs.map(([key,label])=>
+        <button type="button" className="ui-tab" key={key} aria-pressed={tab===key} onClick={()=>setActiveTab(key)}>{label}</button>)}</div>
     </div>
-    {activeTab==='overview'?<PersonalStats data={data} loading={loading} error={error} accountId={accountId} onRetry={()=>setRefresh(value=>value+1)} />
-      :<SeasonBettingAccount showTickets />}
+    {tab==='overview'&&<PersonalStats data={data} loading={loading} error={error} accountId={accountId} onRetry={()=>setRefresh(value=>value+1)} />}
+    {tab==='betting'&&<SeasonBettingAccount showTickets />}
+    {tab==='teamManager'&&<TeamManagerPanel key={accountId} data={teamManager} onSubmitted={result=>setTeamManager({accountId,...result})}/>}
   </div>;
 }
