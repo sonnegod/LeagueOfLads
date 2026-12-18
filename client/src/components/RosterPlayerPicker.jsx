@@ -9,7 +9,8 @@ const pickerStyles={
   option:(base,state)=>({...base,background:state.isFocused?'#334155':'transparent',color:'var(--text, white)'}),
 };
 
-export default function RosterPlayerPicker({id,label,accountId,onChange,options,required=false,disabled=false,allowManualEntry=true,compact=false,onSearchError}) {
+export default function RosterPlayerPicker({id,label,accountId,onChange,options,required=false,disabled=false,allowManualEntry=true,compact=false,onSearchError,
+  searchUrl='/api/admin/rosters/players'}) {
   const [selected,setSelected]=useState(null),[error,setError]=useState('');
   const value=String(selected?.value)===String(accountId)?selected:null;
   async function search(input) {
@@ -17,7 +18,7 @@ export default function RosterPlayerPicker({id,label,accountId,onChange,options,
     if(!query)return [];
     setError('');onSearchError?.('');
     try {
-      const response=await fetch(`/api/admin/rosters/players?search=${encodeURIComponent(query)}`);
+      const response=await fetch(`${searchUrl}?search=${encodeURIComponent(query)}`);
       const result=await response.json();
       if(!response.ok)throw Error('Player search unavailable');
       return result.players.map(player=>({value:player.PlayerId,name:player.PlayerName,

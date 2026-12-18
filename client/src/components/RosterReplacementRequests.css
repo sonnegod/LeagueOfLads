@@ -1,0 +1,36 @@
+.team-manager-panels{display:grid;gap:var(--ui-content-gap);min-width:0}
+.team-manager-heading{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+.team-manager-heading h2,.roster-request-panel h2{margin:0;font-size:16px}
+.team-manager-heading span,.roster-request-panel>p,.roster-request-row small,.roster-request-players span{color:var(--muted-text);font-size:13px}
+.team-manager-heading select{margin-left:auto}
+.team-manager-tabs{justify-self:start;margin:0}
+.team-manager-section-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.team-manager-position{display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
+.team-manager-position>span:first-child{color:var(--muted-text);font-size:13px}
+.team-manager-position .roster-request-actions{flex-wrap:nowrap}
+.team-manager-position button{display:grid;place-items:center;width:36px;min-height:36px;padding:0}
+.team-manager-captain-label{display:block;margin-top:2px;font-size:11px;color:#fcd34d}
+.team-manager-captain-action.is-co-captain svg{color:#fcd34d;fill:currentColor}
+.roster-request-panel{min-width:0}
+.roster-request-panel>p{margin:10px 0 0}
+.roster-request-panel .roster-request-error{color:#fca5a5}
+.roster-request-form,.roster-request-players{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.roster-request-form{margin-top:14px;align-items:start}
+.roster-request-form label{display:block;margin-bottom:5px;font-size:13px}
+.roster-request-form>label>input,.roster-request-form>label>select{display:block;width:100%;margin-top:5px}
+.roster-request-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.roster-request-form>.roster-request-actions{grid-column:1/-1}
+.roster-request-list{list-style:none;padding:0;margin:12px 0 0}
+.roster-request-row{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--border);padding:12px 0;overflow-wrap:anywhere}
+.roster-request-row:last-child{padding-bottom:0}
+.roster-request-row small{display:block;margin-top:4px}
+.roster-request-row p{margin:8px 0 0;font-size:13px}
+.roster-request-row .roster-request-actions{flex-shrink:0}
+.roster-request-players{margin-top:8px;grid-template-columns:auto auto;gap:6px 16px;font-size:13px}
+.roster-request-status{font-size:12px;text-transform:capitalize;white-space:nowrap;color:#fcd34d}
+.roster-request-status.is-approved{color:#86efac}
+.roster-request-status.is-denied{color:#fca5a5}
+@media(max-width:600px){
+  .roster-request-form,.roster-request-players{grid-template-columns:minmax(0,1fr)}
+  .roster-request-row{align-items:flex-start;flex-wrap:wrap}
+}

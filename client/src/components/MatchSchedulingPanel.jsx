@@ -52,6 +52,21 @@ export default function MatchSchedulingPanel({seasonId,refreshKey}) {
     {!data?(!error&&<p>Loading match scheduling…</p>):!sid?<p>Create a season to begin scheduling.</p>:<>
       <MatchImportAdmin seasonId={sid} refreshKey={`${refreshKey}:${refresh}`}/>
       <HeldMatchDrafts key={sid} seasonId={sid} refreshKey={`${refreshKey}:${refresh}`}/>
+      {data.captainRequests?.length>0&&<section className="ui-panel match-scheduling-card">
+        <h3>Captain schedule requests</h3>
+        {data.captainRequests.map(row=><article className="match-review-post" key={row.RequestId}>
+          <strong>{row.TeamName||`Team ${row.TeamKey}`} vs {row.OpponentName||`Team ${row.OpponentKey}`}</strong>
+          <p className="match-scheduling-help">{row.CaptainName||`Captain ${row.CaptainId}`} · {row.Stage} / BO{row.BestOf} · Requested {date(row.CreatedAtUtc)} NY</p>
+          <p>{row.PreviousKickoffUtc?`New time for fixture #${row.PreviousEventId}`:'Proposed kickoff'} · {date(row.KickoffUtc)} NY</p>
+          {row.PreviousKickoffUtc&&<p className="match-scheduling-help">Current kickoff · {date(row.PreviousKickoffUtc)} NY</p>}
+          <div className="match-review-buttons">
+            {[['approved','Approve'],['denied','Deny']].map(([decision,label])=><button key={decision} type="button" disabled={busy}
+              aria-label={`${label} schedule request ${row.RequestId}`} onClick={()=>run(
+                ()=>request(`/api/admin/matches/seasons/${sid}/captain-requests/${row.RequestId}/decision`,{decision}),
+                decision==='approved'?'Schedule request approved.':'Schedule request denied.')}>{label}</button>)}
+          </div>
+        </article>)}
+      </section>}
       {data.messages.length>0&&<section className="ui-panel match-scheduling-card"><h3>Scheduling posts needing review</h3><p className="match-scheduling-help">Review the saved post below, correct or create the fixture in the card below, then select it here and Resolve. Resolving links the post; it does not correct the fixture’s time or teams.</p>
         {data.messages.map(m=><article className="match-review-post" key={m.MessageId}>
           <p className="match-scheduling-help">{date(m.AuthoredAtUtc)} NY · {m.IssueCode?.replaceAll('_',' ')}{m.Deleted?' · Deleted post':''}{m.EditedAtUtc?` · Edited ${date(m.EditedAtUtc)} NY`:''}</p>

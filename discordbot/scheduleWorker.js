@@ -8,10 +8,10 @@ import {ScheduleStore} from '../betting/scheduleStore.js';
 import {markBettingDirty} from '../betting/refreshQueue.js';
 import {WORKER_BUSY_EXIT_CODE} from '../betting/workerLock.js';
 import {pollSchedules} from './schedulePoller.js';
+import {createRosterRequestNotifier} from './rosterRequestNotifications.js';
 
 // Long-running replacement for the per-minute discordRun.sh cron job. It logs in
-// once, polls the scheduling channel on an interval and shortly after activity in
-// it, and never sends messages. Discord.js reconnects the gateway on its own.
+// once, polls the scheduling channel and sends queued roster request notices.
 const channelId=process.env.DISCORD_SCHEDULE_CHANNEL_ID||'626493827544514580';
 const POLL_MS=Math.max(30_000,Number(process.env.DISCORD_POLL_INTERVAL_MS)||120_000);
 const ACTIVITY_DEBOUNCE_MS=5_000;
@@ -33,6 +33,7 @@ const client=new Client({
   // Polls fetch what they need; caching every message would grow memory over weeks.
   makeCache:Options.cacheWithLimits({...Options.DefaultMakeCacheSettings,MessageManager:0}),
 });
+const notifyRosterRequests=createRosterRequestNotifier({db,client,channelId:process.env.DISCORD_ROSTER_REQUEST_CHANNEL_ID});
 
 let stopping=false,polling=false,pollAgain=false,timer=null,refreshChild=null,lastIdle=false;
 const log=(...args)=>console.log(new Date().toISOString(),...args);
@@ -52,6 +53,8 @@ async function poll() {
     if(!season){if(!lastIdle)log('No season is accepting schedules.');lastIdle=true;}
     else {
       lastIdle=false;
+      try{await withTimeout(notifyRosterRequests(),POLL_TIMEOUT_MS);}
+      catch(error){logError('Roster request notices failed:',error.code||'discord_send_failed');}
       const channel=await client.channels.fetch(channelId);
       if(!channel?.messages)throw Object.assign(new Error('Scheduling channel is unavailable'),{code:'DISCORD_CHANNEL_UNAVAILABLE'});
       // A timed-out poll keeps its lease until it settles or expires; later polls report poll_in_progress.

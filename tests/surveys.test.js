@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import Database from 'better-sqlite3';
 import express from 'express';
-import {createSurveyStore} from '../config/surveyStore.js';
+import {createSurveyStore,readOpenSurveyLinks} from '../config/surveyStore.js';
 import {createSurveyRoutes} from '../routes/surveyRoutes.js';
 import {ensurePendingRosterSchema} from '../config/pendingRosterSlots.js';
 
@@ -47,6 +47,16 @@ test('survey creation validates the window and snapshots confirmed players from 
   assert.equal(store.detail(survey.id,now).players[2].name,'Player C');
   assert.ok(!store.view(survey.id,account(11),new Date('2026-12-17T16:00Z')).questions);
   assert.ok(!store.view(survey.id,account(11),new Date('2026-12-17T23:00Z')).questions);
+});
+
+test('homepage survey links include only current response windows and sort by closing time',t=>{
+  const {db,store} = fixture(t);
+  const later = store.create({...activeSurvey,title:'Closing later'},now);
+  const first = store.create({...activeSurvey,title:'Opening now',opensAt:'2026-12-17T15:00',closesAt:'2026-12-17T16:00'},now);
+  store.create({...activeSurvey,title:'Already closed',closesAt:'2026-12-17T15:00'},now);
+  store.create({...activeSurvey,title:'Upcoming',opensAt:'2026-12-17T15:30'},now);
+  assert.deepEqual(readOpenSurveyLinks(db,now),[first,later].map(({id,title,closesAt})=>({id,title,closesAt})));
+  assert.deepEqual(readOpenSurveyLinks(db,new Date('2026-12-18T01:00:00Z')),[]);
 });
 
 test('anonymous ranked responses enforce the period, unique ballots, eligibility and ties without exposing names',t=>{

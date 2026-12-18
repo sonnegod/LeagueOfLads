@@ -18,7 +18,9 @@ import { canUseDraftGod } from '../middleware/checkDraftGod.js';
 import { publicSeasonRoutes, adminSeasonRoutes } from './seasonRoutes.js';
 import { createAnalyticsRoutes } from './analyticsRoutes.js';
 import { createBettingRoutes } from './bettingRoutes.js';
-import { createAdminRosterRouter, createRosterChangeHandler } from './rosterRoutes.js';
+import { createAdminRosterRouter, createRosterChangeHandler, createTeamManagerRouter } from './rosterRoutes.js';
+import { createRosterReplacementRequests } from '../config/rosterReplacementRequests.js';
+import { createCaptainScheduleRequests } from '../config/captainScheduleRequests.js';
 import { createAdminMatchRouter } from './adminMatchRoutes.js';
 import {createPlayoffRouter} from './playoffRoutes.js';
 import { createUpcomingGamesRouter } from './upcomingGamesRoutes.js';
@@ -71,7 +73,10 @@ const bettingRuntime = createBettingRuntime(db.db, dbBet.db, (type, message) => 
 const { publicRoutes: publicBettingRoutes, adminRoutes: adminBettingRoutes } = createBettingRoutes({
   ...bettingRuntime, league: db.db, playerName: id => db.getPlayerInfo(id)?.[0]?.PlayerName || `Player ${id}`,
 });
-const rosterRoutes = createAdminRosterRouter({league: db.db, schedules: bettingRuntime.schedules});
+const replacementRequests = createRosterReplacementRequests({db:db.db,schedules:bettingRuntime.schedules});
+const captainSchedules = createCaptainScheduleRequests({db:db.db,schedules:bettingRuntime.schedules});
+const rosterRoutes = createAdminRosterRouter({league:db.db,schedules:bettingRuntime.schedules,requests:replacementRequests});
+router.use('/team-manager',createTeamManagerRouter({league:db.db,requests:replacementRequests,captainSchedules}));
 adminBettingRoutes.post('/seasons/:seasonId/roster-changes', createRosterChangeHandler({schedules: bettingRuntime.schedules}));
 const { adminRoutes: adminAnalyticsRoutes, publicRoutes: publicAnalyticsRoutes, highlightRoutes } = createAnalyticsRoutes({
   audit: (type, message) => db.recordAdminAudit(type, message),
@@ -267,7 +272,7 @@ router.use('/admin', createLeagueGroupBoardRouter({db:db.db,
 router.use('/admin/rosters', rosterRoutes);
 router.use('/admin/league-overview',createLeagueOverviewRouter({league:db.db}));
 router.use('/admin/match-records',createAdminMatchBrowserRouter({league:db.db,activeLeague:()=>db.getActiveLeague()?.[0]}));
-router.use('/admin/matches', createAdminMatchRouter({league:db.db,schedules:bettingRuntime.schedules,
+router.use('/admin/matches', createAdminMatchRouter({league:db.db,schedules:bettingRuntime.schedules,captainSchedules,
   includeLocalTests:bettingRuntime.book.localTesting}));
 router.use('/admin/seasons', adminSeasonRoutes);
 router.use('/admin/signups',createAdminSignupRouter({league:db.db}));

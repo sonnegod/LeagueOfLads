@@ -13,6 +13,8 @@ export function queueBettingRefresh(markDirty=true) {
 }
 export function mutationRefresh(req,res,next) {
   if(req.method==='PUT'&&/^\/rosters\/seasons\/\d+\/captain\/?$/.test(req.path))return next();
+  if(/^\/rosters\/replacement-requests\/\d+\/decision\/?$/.test(req.path))return next();
+  if(/^\/matches\/seasons\/\d+\/captain-requests\/\d+\/decision\/?$/.test(req.path))return next();
   if(/^\/betting\/seasons\/\d+\/preview\/?$/.test(req.path))return next();
   if(['POST','PUT','PATCH','DELETE'].includes(req.method))res.once('finish',()=>{if(res.statusCode>=200&&res.statusCode<300)queueBettingRefresh();});
   next();

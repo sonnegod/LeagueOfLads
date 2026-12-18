@@ -1,9 +1,10 @@
 import {useEffect,useRef,useState} from 'react';
 import {Link} from 'react-router-dom';
-import {MIN_SURVEY_PLAYERS,RANKED_VOTE_POINTS,SURVEY_LIMITS,SURVEY_QUESTION_TYPES,SURVEY_SIGNUP_ROLES,
+import {MIN_SURVEY_PLAYERS,SURVEY_LIMITS,SURVEY_QUESTION_TYPES,SURVEY_SIGNUP_ROLES,
   surveyPlayersForQuestion} from '../../../shared/surveys.js';
 import {postSurveyJson,surveyDate,surveyPlayerLabel,surveyRequest} from '../utils/surveyApi';
 import SurveyForm from './SurveyForm';
+import SurveyQuestionBreakdown from './SurveyQuestionBreakdown';
 
 const endpoint = '/api/admin/surveys';
 const newSurvey = () => ({title:'',opensAt:'',closesAt:'',requireSignIn:true,anonymous:true,questions:[{key:0,prompt:'',type:'text'}]});
@@ -142,18 +143,6 @@ export default function AdminSurveys() {
   </div>;
 }
 
-function VoteTable({question,rankings,players}) {
-  const ranked = question.type==='ranked_players';
-  if (!rankings.length) return <p className="survey-meta">No votes yet.</p>;
-  return <div className="survey-table-scroll"><table>
-    <thead><tr><th scope="col">Rank</th><th scope="col">Player</th>
-      {ranked&&<><th scope="col">1st</th><th scope="col">2nd</th><th scope="col">3rd</th></>}
-      <th scope="col">{ranked?'Points':'Votes'}</th></tr></thead>
-    <tbody>{rankings.map(row=><tr key={row.playerId}><td>{row.rank}</td><td>{players.get(row.playerId)}</td>
-      {ranked&&row.placements.map((votes,index)=><td key={index}>{votes}</td>)}<td><strong>{row.points}</strong></td></tr>)}</tbody>
-  </table></div>;
-}
-
 export function AdminSurveyResponses() {
   const [surveys,setSurveys] = useState(null),[selection,setSelection] = useState(''),[before,setBefore] = useState(null);
   const [result,setResult] = useState(null),[listError,setListError] = useState(''),[resultError,setResultError] = useState('');
@@ -191,11 +180,8 @@ export function AdminSurveyResponses() {
       {id&&!page&&!resultError&&<p role="status">Loading responses…</p>}
     </section>
     {page&&<>
-      {page.survey.questions.map((question,index)=>question.type!=='text'&&<section className="ui-panel survey-panel" key={index}>
-        <h3>{question.prompt}</h3>
-        {question.type==='ranked_players'&&<p className="survey-meta">{question.signupRole!=null&&`Signup Pos ${question.signupRole} · `}Scoring · 1st {RANKED_VOTE_POINTS[0]} points · 2nd {RANKED_VOTE_POINTS[1]} points · 3rd {RANKED_VOTE_POINTS[2]} point</p>}
-        <VoteTable question={question} rankings={page.rankings[index]} players={players}/>
-      </section>)}
+      {page.survey.questions.map((question,index)=><SurveyQuestionBreakdown key={index} question={question} index={index}
+        rankings={page.rankings[index]} players={players} total={page.total} responses={page.responses}/>)}
       <section className="ui-panel survey-panel">
         <h3>Individual responses <span className="survey-meta">· {responseCount(page.total)}</span></h3>
         {!page.responses.length&&<p>No responses yet.</p>}

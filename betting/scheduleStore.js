@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { parseScheduleMessage, PARSER_VERSION } from './scheduleParser.js';
 import { currentSeasonRoster, conflictingRosterPlayers } from './rosterMembership.js';
 import { ensurePendingRosterSchema, currentPendingSlots } from '../config/pendingRosterSlots.js';
-import {ensureRosterDisplayOrderSchema,validRosterOrder} from '../config/rosterDisplayOrder.js';
+import {ensureRosterDisplayOrderSchema,readRosterOrder,validRosterOrder} from '../config/rosterDisplayOrder.js';
 import {allowSingleGameFixtures} from '../config/scheduleFormats.js';
 import {hasTable,resultsChanged} from '../config/matchResultsSchema.js';
 import {refreshSeriesLifecycle} from '../config/seriesLifecycle.js';
@@ -113,7 +113,7 @@ export class ScheduleStore {
       return this.get(eventId);
     })();
   }
-  save(seasonId, input, actor = null, now = new Date()) {
+  save(seasonId, input, actor = null, now = new Date(), {deferChanged=false}={}) {
     const result = this.db.transaction(() => {
       const season = this.db.prepare('SELECT * FROM LeagueSeasons WHERE SeasonId = ?').get(seasonId);
       if (!season || !['signup_closed','active','ended'].includes(season.Status)||season.Status==='ended'&&!input.eventId) fail('New schedules require a closed signup or active season', 409);
@@ -176,7 +176,8 @@ export class ScheduleStore {
       this.audit('Schedule Changed', `Updated fixture ${eventId} for season ${seasonId}`);
       return this.get(eventId);
     })();
-    this.changed(seasonId); return result;
+    if(!deferChanged)this.changed(seasonId);
+    return result;
   }
   markReview(eventId, reason, now = new Date()) {
     const event = this.get(eventId); if (!event || ['replaced','cancelled','forfeit'].includes(event.Status)) return;
@@ -222,9 +223,20 @@ export class ScheduleStore {
       }
       if (parsed.error && eventId) this.markReview(eventId, parsed.error, now);
       if (!parsed.error) {
-        const event = eventId ? this.get(eventId) : null;
-        try { eventId = this.save(seasonId, { ...parsed, eventId, revision: event?.Revision, sourceMessageId: String(message.messageId) }, null, now).EventId; }
-        catch (error) { parsed = { error: error.code === 'REVISION_CONFLICT' ? 'revision_conflict' : 'fixture_needs_review' }; if (eventId) this.markReview(eventId, parsed.error, now); }
+        const matching=eventId||parsed.status!=='scheduled'?[]:this.db.prepare(`SELECT EventId FROM ScheduledEvents
+          WHERE SeasonId=? AND Stage=? AND BestOf=? AND ScheduledStartUtc=? AND Status='scheduled'
+          AND MIN(Team1Key,Team2Key)=MIN(?,?) AND MAX(Team1Key,Team2Key)=MAX(?,?)
+          AND SourceMessageId LIKE 'captain-schedule:%' LIMIT 2`).all(seasonId,parsed.stage,parsed.bestOf,parsed.scheduledStartUtc,
+            parsed.team1Key,parsed.team2Key,parsed.team1Key,parsed.team2Key);
+        if(matching.length===1)eventId=matching[0].EventId;
+        else if(matching.length>1)parsed={error:'fixture_needs_review'};
+        else {
+          const event=eventId?this.get(eventId):null;
+          if(event?.SourceMessageId?.startsWith('captain-schedule:')&&parsed.team1Key===event.Team2Key&&parsed.team2Key===event.Team1Key)
+            [parsed.team1Key,parsed.team2Key]=[event.Team1Key,event.Team2Key];
+          try { eventId = this.save(seasonId, { ...parsed, eventId, revision: event?.Revision, sourceMessageId: String(message.messageId) }, null, now).EventId; }
+          catch (error) { parsed = { error: error.code === 'REVISION_CONFLICT' ? 'revision_conflict' : 'fixture_needs_review' }; if (eventId) this.markReview(eventId, parsed.error, now); }
+        }
       }
       const parseStatus=message.deleted?'deleted':parsed.error?'needs_review':'parsed';
       this.db.prepare(`INSERT INTO ScheduleMessages (ChannelId,MessageId,AuthoredAtUtc,EditedAtUtc,Content,ContentHash,ParserVersion,ParseStatus,IssueCode,AssumptionsJson,EventId,LastSeenAtUtc,Deleted,SeasonId,DisplayContent)
@@ -270,17 +282,31 @@ export class ScheduleStore {
         fail('Choose a confirmed player on this team');
       if(id(team.CaptainId)!==captainId) {
         this.db.prepare('UPDATE SeasonTeams SET CaptainId=?,UpdatedAt=? WHERE TeamSubmissionId=?').run(captainId,now.toISOString(),teamKey);
+        this.db.prepare('DELETE FROM TeamCoCaptains WHERE TeamSubmissionId=? AND PlayerId=?').run(teamKey,captainId);
         this.audit('Team Captain Changed',`Changed captain of team ${teamKey} in season ${seasonId} from ${team.CaptainId??'none'} to ${captainId}${actor==null?'':` by ${actor}`}`);
       }
       return {saved:true,captainId};
     }).immediate();
   }
-  reorderRoster(seasonId,{teamKey,order,expectedRoster},actor=null) {
+  removeDepartingCaptain(seasonId,teamKey,playerId,actor,now) {
+    const removed=this.db.prepare('DELETE FROM TeamCoCaptains WHERE TeamSubmissionId=? AND PlayerId=?').run(teamKey,playerId);
+    if(removed.changes) {
+      this.audit('Team Co-Captain Changed',`Removed co-captain ${playerId} from team ${teamKey} in season ${seasonId} after a roster change`);
+    }
+    const coCaptains=this.db.prepare('SELECT PlayerId FROM TeamCoCaptains WHERE TeamSubmissionId=? ORDER BY AddedAtUtc,PlayerId').pluck().all(teamKey);
+    if(!coCaptains.length||this.db.prepare('SELECT CaptainId FROM SeasonTeams WHERE TeamSubmissionId=?').pluck().get(teamKey)!==playerId)return;
+    const roster=currentSeasonRoster(this.db,seasonId,'active');
+    const successor=coCaptains.find(captainId=>roster.some(player=>player.TeamSubmissionId===teamKey&&player.PlayerId===captainId));
+    if(successor)this.changeCaptain(seasonId,{teamKey,captainId:successor,expectedCaptainId:playerId},actor,now);
+  }
+  reorderRoster(seasonId,{teamKey,order,expectedRoster,expectedOrder},actor=null) {
     teamKey=id(teamKey);
     if(!teamKey||!validRosterOrder(order)||!Array.isArray(expectedRoster)||expectedRoster.length!==5)fail('Provide all five roster positions once');
     return this.db.transaction(()=>{
       const season=this.db.prepare('SELECT Status FROM LeagueSeasons WHERE SeasonId=?').get(seasonId);
       if(!['signup_closed','active'].includes(season?.Status)||!this.teams(seasonId).some(t=>t.TeamSubmissionId===teamKey))fail('Choose a team in the current season',409);
+      if(expectedOrder!==undefined&&JSON.stringify(readRosterOrder(this.db,teamKey))!==JSON.stringify(expectedOrder))
+        fail('The positions changed. Refresh before saving.',409);
       const snapshot=slots=>slots.map(p=>[p.slot,p.playerId??null,!!p.pending]);
       const current=this.rosterSlots(seasonId).filter(p=>p.teamKey===teamKey);
       if(JSON.stringify(snapshot(current))!==JSON.stringify(snapshot(expectedRoster)))fail('The roster changed. Refresh before reordering it',409);
@@ -314,6 +340,7 @@ export class ScheduleStore {
       if(player&&season.Status==='active') {
         this.db.prepare('DELETE FROM TeamRosterPlayers WHERE TeamSubmissionId=? AND Slot=?').run(teamKey,slot);
         this.db.prepare('DELETE FROM TeamRosterMembershipHistory WHERE TeamSubmissionId=? AND PlayerId=? AND Slot=?').run(teamKey,player.PlayerId,slot);
+        this.removeDepartingCaptain(seasonId,teamKey,player.PlayerId,actor,now);
       }
       this.audit('Player TBD Declared',`Season ${seasonId}, team ${teamKey}, slot ${slot+1}: Player TBD, estimated MMR ${estimatedMMR}${player?`, removed placeholder ${player.PlayerId}`:''}`);
       const setup=this.setup(seasonId);
@@ -399,7 +426,7 @@ export class ScheduleStore {
       this.changed(seasonId); return this.setup(seasonId);
     })();
   }
-  changeRoster(seasonId,{playerId,playerName='',fromTeamKey=null,toTeamKey=null,replacementPlayerId=null,replacementPlayerName='',slot=null,effectiveAtUtc,kind='permanent',reason},actor=null,now=new Date()) {
+  changeRoster(seasonId,{playerId,playerName='',fromTeamKey=null,toTeamKey=null,replacementPlayerId=null,replacementPlayerName='',slot=null,effectiveAtUtc,kind='permanent',reason},actor=null,now=new Date(),{deferChanged=false}={}) {
     this.syncRosterHistory();
     if([fromTeamKey,toTeamKey,replacementPlayerId].some(value=>value!==null&&value!==''&&!id(value)))fail('Enter valid player and team account IDs');
     playerId=id(playerId);fromTeamKey=id(fromTeamKey);toTeamKey=id(toTeamKey);replacementPlayerId=id(replacementPlayerId);
@@ -420,6 +447,7 @@ export class ScheduleStore {
         if(at<=membership.EffectiveFromUtc)fail('Effective time must follow the current roster start');
         this.db.prepare('UPDATE TeamRosterMembershipHistory SET EffectiveToUtc=? WHERE MembershipId=?').run(at,membership.MembershipId);
         this.db.prepare('DELETE FROM TeamRosterPlayers WHERE TeamSubmissionId=? AND PlayerId=?').run(membership.TeamSubmissionId,playerId);
+        this.removeDepartingCaptain(seasonId,membership.TeamSubmissionId,playerId,actor,now);
       }
       const add=(key,player,position,name)=>{
         if(!Number.isInteger(position)||position<0||position>4)fail('Select a roster slot from 1 to 5');
@@ -436,7 +464,9 @@ export class ScheduleStore {
         .run(seasonId,playerId,fromTeamKey,toTeamKey,at,kind,reason.trim(),actor==null?null:String(actor),now.toISOString());
       this.audit('Roster Changed',`${kind==='permanent'?'Permanent roster change':'Roster data correction'} for player ${playerId}, season ${seasonId}: ${reason.trim()}`);
       return {changeId:Number(changed.lastInsertRowid)};
-    })();this.changed(seasonId);return result;
+    })();
+    if(!deferChanged)this.changed(seasonId);
+    return result;
   }
   classifyMatch(seasonId,{matchId,status,replacementMatchId=null,stageOverride=null,reason},actor=null,now=new Date()) {
     matchId=id(matchId);replacementMatchId=id(replacementMatchId);

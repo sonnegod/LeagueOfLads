@@ -7,8 +7,9 @@ import {analyticsPaths} from '../analytics/config.js';
 import {ScheduleStore} from '../betting/scheduleStore.js';
 import {markBettingDirty} from '../betting/refreshQueue.js';
 import {pollSchedules} from './schedulePoller.js';
+import {createRosterRequestNotifier} from './rosterRequestNotifications.js';
 
-// This polling worker reads scheduling posts and never sends messages.
+// The scheduled job reads fixtures and posts queued roster requests.
 const channelId=process.env.DISCORD_SCHEDULE_CHANNEL_ID||'626493827544514580';
 // A hung gateway login or fetch used to leave this process alive forever; with
 // cron starting one every minute, stuck copies accumulated and exhausted memory.
@@ -26,6 +27,9 @@ try {
     if(!process.env.DISCORD_TOKEN)throw Object.assign(new Error('Discord token is missing'),{code:'DISCORD_TOKEN_MISSING'});
     client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMessages,GatewayIntentBits.MessageContent]});
     await client.login(process.env.DISCORD_TOKEN);
+    try {
+      await createRosterRequestNotifier({db,client,channelId:process.env.DISCORD_ROSTER_REQUEST_CHANNEL_ID})();
+    }catch(error){console.error('Roster request notices failed:',error.code||'discord_send_failed');process.exitCode=1;}
     const channel=await client.channels.fetch(channelId);if(!channel?.messages)throw Object.assign(new Error('Scheduling channel is unavailable'),{code:'DISCORD_CHANNEL_UNAVAILABLE'});
     console.log(JSON.stringify(await pollSchedules({store,channel,channelId,season})));
   }else console.log('No season is accepting schedules.');

@@ -6,7 +6,7 @@ import {ensureMatchResultsSchema} from '../config/matchResultsSchema.js';
 import {observeLeagueMatches,enqueueLeagueMatch,claimResultJob,processResultJob,runResultBatch,resultWorkerPollDelay,nightlyMatchCandidates} from '../config/matchResults.js';
 import {acquireResultsWorker,releaseResultsWorker,nightlyOwnsResults,withNightlyResultsOwnership} from '../config/matchResultsOwnership.js';
 import {importLeagueMatch,enrichLeagueMatch} from '../config/importLeagueMatch.js';
-import {refreshSeriesLifecycle,seriesFormat,advanceCompletedPlayoffSeries,stageForLeagueMatch,closeNightlySeries} from '../config/seriesLifecycle.js';
+import {refreshSeriesLifecycle,seriesFormat,advanceCompletedPlayoffSeries,stageForLeagueMatch,closeNightlySeries,repairPlayoffSeriesStage} from '../config/seriesLifecycle.js';
 import {verifiedFixtureGames} from '../betting/engine.js';
 import {reserveOpenDotaRequest,fetchOpenDota} from '../config/openDotaClient.js';
 import {groupLiveSeries} from '../config/liveSeries.js';
@@ -366,6 +366,62 @@ test('BO3 brackets do not advance on game one, and grand finals require a separa
     advanceCompletedPlayoffSeries(f.db,100);
   }finally{f.close();}
 });
+test('a regular-season fixture cannot classify a live playoff result as a group series',()=>{
+  const f=fixture();try {
+    f.db.exec('INSERT INTO LeagueStageBoundaries VALUES(100,1,2)');
+    const fixture=f.schedules.save(1,{team1Key:11,team2Key:12,stage:'regular',bestOf:2,scheduledStartUtc:start.toISOString()});
+    const bracket={upperBracket:[{matches:[{id:'ub',team1Id:1001,team2Id:1002,winnerTo:'final'}]}],
+      lowerBracket:[],grandFinals:[{id:'final',team2Id:1002}]};
+    f.db.prepare('INSERT INTO PlayoffBracket VALUES(100,?)').run(JSON.stringify(bracket));
+    let seriesId;
+    for(const [index,id] of [3,4].entries()) {
+      const offset=index*3600,now=new Date(+start+offset*1000);
+      observeLeagueMatches(f.db,100,[{MatchId:id,RadiantTeamId:1001,DireTeamId:1002,GameDuration:0}],now);
+      const tracked=f.db.prepare('SELECT * FROM TrackedLeagueMatches WHERE MatchId=?').get(id);
+      const imported=importLeagueMatch(f.db,payload(id,{offset}),tracked,now);
+      seriesId??=imported.seriesId;
+      assert.equal(imported.seriesId,seriesId);
+      assert.equal(tracked.Stage,'p');
+      assert.equal(tracked.EventId,null);
+      const state=refreshSeriesLifecycle(f.db,seriesId,now);
+      assert.equal(state.BestOf,3);
+      assert.equal(state.Team1Wins,index+1);
+      assert.equal(state.Status,index===0?'in_progress':'completed');
+    }
+    assert.equal(f.schedules.get(fixture.EventId).SeriesId,null);
+    const saved=JSON.parse(f.db.prepare('SELECT PlayoffStructure FROM PlayoffBracket').get().PlayoffStructure);
+    assert.equal(saved.upperBracket[0].matches[0].seriesId,seriesId);
+    assert.equal(saved.grandFinals[0].team1Id,1001);
+  }finally{f.close();}
+});
+test('repairing a previously misclassified playoff series advances the bracket using its imported games',()=>{
+  const f=fixture();try {
+    const event=f.schedules.save(1,{team1Key:11,team2Key:12,stage:'regular',bestOf:2,scheduledStartUtc:start.toISOString()});
+    const bracket={upperBracket:[{matches:[{id:'ub',team1Id:1001,team2Id:1002,winnerTo:'final'}]}],
+      lowerBracket:[],grandFinals:[{id:'final',team2Id:1002}]};
+    f.db.prepare('INSERT INTO PlayoffBracket VALUES(100,?)').run(JSON.stringify(bracket));
+    // Reproduce the historical classification with the boundary applied after the import.
+    const first=importLeagueMatch(f.db,payload(3),queued(f,3),start);
+    importLeagueMatch(f.db,payload(4,{offset:3600}),queued(f,4,{offset:3600}),new Date(+start+3600000));
+    assert.equal(f.schedules.get(event.EventId).SeriesId,first.seriesId);
+    const storedBracket=()=>JSON.parse(f.db.prepare('SELECT PlayoffStructure FROM PlayoffBracket').get().PlayoffStructure);
+    assert.throws(()=>repairPlayoffSeriesStage(f.db,first.seriesId),/after the playoff stage boundary/);
+    assert.equal(storedBracket().grandFinals[0].team1Id,undefined);
+    f.db.exec('INSERT INTO LeagueStageBoundaries VALUES(100,1,2)');
+    const revision=f.db.prepare('SELECT Revision FROM MatchResultsState WHERE Id=1').get().Revision;
+    const repaired=repairPlayoffSeriesStage(f.db,first.seriesId);
+    assert.equal(repaired.BestOf,3);
+    assert.equal(repaired.EventId,null);
+    assert.equal(repaired.Status,'completed');
+    assert.deepEqual(f.db.prepare('SELECT DISTINCT Stage FROM TrackedLeagueMatches').all(),[{Stage:'p'}]);
+    assert.equal(storedBracket().upperBracket[0].matches[0].seriesId,first.seriesId);
+    assert.equal(storedBracket().grandFinals[0].team1Id,1001);
+    assert.equal(f.db.prepare('SELECT Revision FROM MatchResultsState WHERE Id=1').get().Revision,revision+1);
+    assert.equal(f.schedules.get(event.EventId).BestOf,2);
+    repairPlayoffSeriesStage(f.db,first.seriesId);
+    assert.equal(f.db.prepare('SELECT Revision FROM MatchResultsState WHERE Id=1').get().Revision,revision+1);
+  }finally{f.close();}
+});
 test('nightly closes a one-game series, preserves scores and standings, and ordinary refreshes keep it closed',()=>{
   const f=fixture();try {
     const {seriesId}=importLeagueMatch(f.db,payload(),queued(f),start);
@@ -451,9 +507,12 @@ test('nightly closure ignores empty and disputed series and rolls back when an u
 
 test('a replacement fixture format takes precedence without using the replaced fixture rules',()=>{
   const f=fixture();try {
+    f.db.exec('INSERT INTO LeagueStageBoundaries VALUES(100,1,NULL)');
     const input={team1Key:11,team2Key:12,stage:'tiebreaker',bestOf:1,scheduledStartUtc:start.toISOString()};
     const event=f.schedules.save(1,input);
-    importLeagueMatch(f.db,payload(),queued(f),start);
+    enqueueLeagueMatch(f.db,2,100,{now:start});
+    const tracked=f.db.prepare('SELECT * FROM TrackedLeagueMatches WHERE MatchId=2').get();
+    importLeagueMatch(f.db,payload(2),tracked,start);
     const seriesId=f.schedules.get(event.EventId).SeriesId;
     assert.equal(refreshSeriesLifecycle(f.db,seriesId).Status,'completed');
     const current=f.schedules.get(event.EventId);
