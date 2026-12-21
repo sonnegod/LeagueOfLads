@@ -36,6 +36,15 @@ export function seriesFormat(db,leagueId,stage,teams,event=null,seriesId=null) {
   }
   return {bestOf:null,source:'needs_format'};
 }
+function seriesMatchIds(db,seriesId) {
+  return db.prepare(`SELECT MatchId FROM SeriesMatch WHERE SeriesId=?
+    UNION SELECT MatchId FROM TrackedLeagueMatches WHERE SeriesId=?`).all(seriesId,seriesId);
+}
+function hasStalePlayoffStage(db,series) {
+  if(series.Stage==='p'||!db.prepare('SELECT 1 FROM LeagueInfo WHERE LeagueId=? AND Active=1').get(series.LeagueId))return false;
+  const matches=seriesMatchIds(db,series.SeriesId);
+  return matches.length>0&&matches.every(({MatchId})=>stageForLeagueMatch(db,series.LeagueId,MatchId)==='p');
+}
 export function associateTrackedSeries(db,tracked,now=new Date()) {
   if(tracked.SeriesId)return {seriesId:tracked.SeriesId,eventId:tracked.EventId};
   if(!tracked.TeamRad||!tracked.TeamDire||tracked.TeamRad===tracked.TeamDire)return {issue:'Team IDs are missing or identical'};
@@ -53,6 +62,17 @@ export function associateTrackedSeries(db,tracked,now=new Date()) {
   if(fixtures.length>1)return {issue:'Multiple scheduled fixtures match these teams and start time'};
   const event=fixtures[0];
   if(event?.Status==='needs_review')return {issue:'The scheduled fixture needs review before automatic pairing'};
+  if(stage==='p') {
+    // Reconcile a saved group/tiebreaker classification before pairing the next
+    // game, otherwise it would create a second series for the same matchup.
+    const previous=db.prepare(`SELECT s.* FROM SeriesInfo s LEFT JOIN SeriesLifecycle l USING(SeriesId)
+      WHERE s.LeagueId=? AND s.Stage!='p' AND ((s.Team1=? AND s.Team2=?) OR (s.Team1=? AND s.Team2=?))
+      AND (s.DateCreated=? OR (l.Status IN ('in_progress','needs_format') AND EXISTS(
+        SELECT 1 FROM TrackedLeagueMatches t WHERE t.SeriesId=s.SeriesId AND t.FirstSeenAt>?)))`)
+      .all(tracked.LeagueId,tracked.TeamRad,tracked.TeamDire,tracked.TeamDire,tracked.TeamRad,
+        nyDay.format(start),new Date(start.getTime()-12*3600000).toISOString());
+    for(const series of previous)if(hasStalePlayoffStage(db,series))repairPlayoffSeriesStage(db,series.SeriesId,now);
+  }
   let seriesId=event?.SeriesId;
   if(!seriesId) {
     const candidates=db.prepare(`SELECT s.SeriesId,l.Status FROM SeriesInfo s LEFT JOIN SeriesLifecycle l USING(SeriesId)
@@ -83,6 +103,7 @@ export function refreshSeriesLifecycle(db,seriesId,now=new Date()) {
   ensureMatchResultsSchema(db);
   const series=db.prepare('SELECT * FROM SeriesInfo WHERE SeriesId=?').get(seriesId);
   if(!series)return null;
+  if(hasStalePlayoffStage(db,series))return repairPlayoffSeriesStage(db,seriesId,now);
   const fixture=hasTable(db,'ScheduledEvents')?db.prepare("SELECT * FROM ScheduledEvents WHERE SeriesId=? AND Stage=? AND Status NOT IN ('replaced','cancelled','forfeit')").get(seriesId,stageName(series.Stage)):null;
   let lifecycle=db.prepare('SELECT * FROM SeriesLifecycle WHERE SeriesId=?').get(seriesId);
   if(!lifecycle) {
@@ -163,7 +184,7 @@ export function advanceCompletedPlayoffSeries(db,leagueId,now=new Date()) {
     const state=refreshSeriesLifecycle(db,series.SeriesId,now);if(state.Status!=='completed')continue;
     const a=series.Team1===match.team1Id?state.Team1Wins:state.Team2Wins,b=series.Team1===match.team1Id?state.Team2Wins:state.Team1Wins;
     if(a===b)continue;
-    Object.assign(match,{seriesId:series.SeriesId,team1Score:a,team2Score:b});changed=true;
+    Object.assign(match,{seriesId:series.SeriesId,team1Score:a,team2Score:b,seriesStatus:'completed'});changed=true;
     for(const [target,slot,id,name]of [[match.winnerTo,match.winnerToSlot||1,a>b?match.team1Id:match.team2Id,a>b?match.team1Name:match.team2Name],
       [match.loserTo,match.loserToSlot||2,a>b?match.team2Id:match.team1Id,a>b?match.team2Name:match.team1Name]]) {
       const next=matches.find(m=>m.id===target);if(next&&!next.seriesId){next['team'+slot+'Id']=id;next['team'+slot+'Name']=name;}
@@ -177,7 +198,7 @@ export function repairPlayoffSeriesStage(db,seriesId,now=new Date()) {
   return db.transaction(()=>{
     const series=db.prepare('SELECT s.* FROM SeriesInfo s JOIN LeagueInfo l USING(LeagueId) WHERE s.SeriesId=? AND l.Active=1').get(seriesId);
     if(!series)throw new Error('Select a series in the active league.');
-    const matches=db.prepare('SELECT DISTINCT MatchId FROM SeriesMatch WHERE SeriesId=?').all(seriesId);
+    const matches=seriesMatchIds(db,seriesId);
     if(!matches.length||matches.some(({MatchId})=>stageForLeagueMatch(db,series.LeagueId,MatchId)!=='p'))
       throw new Error('Every game in the series must be after the playoff stage boundary.');
     const format=seriesFormat(db,series.LeagueId,'p',[series.Team1,series.Team2],null,seriesId);

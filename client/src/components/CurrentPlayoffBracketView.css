@@ -71,6 +71,7 @@
 .playoff-editor-layout>.playoff-board{grid-column:1;grid-row:1}
 .playoff-editor-panel h3{font-size:15px;margin:0}.playoff-editor-panel .playoff-panel-heading button{padding:3px 8px}
 .playoff-editor-panel label{display:flex;flex-direction:column;gap:7px;margin:14px 0;font-size:12px;color:var(--muted-text)}
+.playoff-editor-panel select{width:100%;min-width:0}
 .playoff-edit-scores{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.playoff-edit-scores label{min-width:0}.playoff-edit-scores label span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
 .playoff-editor-panel p{font-size:12px;color:var(--muted-text);line-height:1.6}.playoff-editor-panel a{color:#93c5fd;font-size:12px}
 .playoff-editor-panel .playoff-error{color:#fca5a5}.playoff-editor-panel button[type=submit]{width:100%;margin-top:10px}

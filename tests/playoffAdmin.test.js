@@ -2,10 +2,119 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import {playoffFixture as fixture} from './helpers/playoffFixture.js';
-import {readPlayoffBracket} from '../config/playoffBracketAdmin.js';
+import {readPlayoffBracket,playoffSeriesCandidates} from '../config/playoffBracketAdmin.js';
+import {refreshSeriesLifecycle,advanceCompletedPlayoffSeries} from '../config/seriesLifecycle.js';
 import {createPlayoffRouter} from '../routes/playoffRoutes.js';
 import {ScheduleStore} from '../betting/scheduleStore.js';
 import {playoffMatches,playoffLabels,playoffSlotLabel,playoffResult} from '../shared/playoffBracket.js';
+
+function recordedSeries(f,{id=50,stage='p',leagueId=100,teams=[1,4],winners=[1],bestOf=null,bracketMatchId=null}={}) {
+  f.db.prepare('INSERT OR IGNORE INTO LeagueInfo VALUES(?,?,0)').run(leagueId,'Other league');
+  f.db.prepare('INSERT INTO SeriesInfo(SeriesId,Team1,Team2,LeagueId,Stage,DateCreated) VALUES(?,?,?,?,?,?)').run(id,...teams,leagueId,stage,'2026-12-20');
+  if(bestOf)f.db.prepare(`INSERT INTO SeriesLifecycle(SeriesId,BestOf,FormatSource,BracketMatchId,UpdatedAt)
+    VALUES(?,?,'test',?,'2026-12-20')`).run(id,bestOf,bracketMatchId);
+  for(const [index,winner]of winners.entries())recordedGame(f,id,id*10+index,teams,winner,leagueId,index);
+  return id;
+}
+function recordedGame(f,seriesId,matchId,teams,winner,leagueId=100,index=0) {
+  f.db.prepare('INSERT OR IGNORE INTO HeroInfo VALUES(1,?)').run('Hero 1');
+  f.db.prepare('INSERT INTO MatchTeam(MatchId,TeamRad,TeamDire,WinnerId,SeriesId,Duration,StartTimeUtc) VALUES(?,?,?,?,?,1800,?)')
+    .run(matchId,...teams,winner,0,1797800000+index*3600);
+  f.db.prepare('INSERT INTO MatchLeague VALUES(?,?,?)').run(matchId,leagueId,'2026-12-20');
+  f.db.prepare('INSERT INTO SeriesMatch(SeriesId,MatchId,DateCreated) VALUES(?,?,?)').run(seriesId,matchId,'2026-12-20');
+  for(let player=1;player<=10;player++)f.db.prepare(`INSERT INTO MatchPlayer(MatchId,PlayerId,HeroId,Kills,Deaths,Assists,Lasthits,GPM,XPM)
+    VALUES(?,?,1,0,0,0,0,0,0)`).run(matchId,player);
+}
+
+test('attaching a completed series uses recorded scores in bracket order and advances both teams',()=>{
+  const f=fixture();try {
+    const view=f.save(f.bracket),match=view.playoffBracket.upperBracket[0].matches[0];
+    recordedSeries(f,{teams:[4,1],winners:[4,4]});
+    const options=playoffSeriesCandidates(f.db,100,{matchId:match.id,team1Id:1,team2Id:4,bestOf:3});
+    assert.deepEqual(options.map(item=>[item.seriesId,item.team1Score,item.team2Score]),[[50,0,2]]);
+    assert.equal(f.db.prepare('SELECT COUNT(*) n FROM SeriesLifecycle').get().n,0,'Candidate reads do not create lifecycle records');
+    match.seriesId=50;match.team1Score=2; // Client scores cannot override the recorded result.
+    const saved=f.save(view.playoffBracket),linked=saved.playoffBracket.upperBracket[0].matches[0];
+    assert.deepEqual([linked.seriesId,linked.team1Score,linked.team2Score],[50,0,2]);
+    assert.equal(saved.playoffBracket.upperBracket[1].matches[0].team1Id,4);
+    assert.equal(saved.playoffBracket.lowerBracket[1].matches[0].team2Id,1);
+    assert.equal(f.db.prepare('SELECT BracketMatchId FROM SeriesLifecycle WHERE SeriesId=50').get().BracketMatchId,match.id);
+  }finally{f.close();}
+});
+
+test('an attached in-progress series follows later results and advances only after its clinch',()=>{
+  const f=fixture();try {
+    const view=f.save(f.bracket),match=view.playoffBracket.upperBracket[0].matches[0];
+    recordedSeries(f);match.seriesId=50;
+    const saved=f.save(view.playoffBracket);
+    assert.equal(saved.matchDetails[match.id].seriesId,50);
+    assert.equal(saved.matchDetails[match.id].team1Score,1);
+    assert.equal(saved.playoffBracket.upperBracket[1].matches[0].team1Id,null);
+    recordedGame(f,50,501,[4,1],4,100,1);
+    refreshSeriesLifecycle(f.db,50);advanceCompletedPlayoffSeries(f.db,100);
+    assert.equal(readPlayoffBracket(f.db,100).matchDetails[match.id].seriesStatus,'in_progress');
+    recordedGame(f,50,502,[1,4],1,100,2);
+    refreshSeriesLifecycle(f.db,50);advanceCompletedPlayoffSeries(f.db,100);
+    const completed=readPlayoffBracket(f.db,100);
+    assert.equal(completed.playoffBracket.upperBracket[0].matches[0].seriesId,50);
+    assert.equal(completed.playoffBracket.upperBracket[1].matches[0].team1Id,1);
+    assert.equal(completed.playoffBracket.lowerBracket[1].matches[0].team2Id,4);
+    assert.equal(playoffResult(completed.playoffBracket.upperBracket[0].matches[0]).complete,true);
+  }finally{f.close();}
+});
+
+test('attaching misclassified playoff games corrects BO2 and rejects actual group games',()=>{
+  const f=fixture();try {
+    const view=f.save(f.bracket),match=view.playoffBracket.upperBracket[0].matches[0];
+    f.db.exec('INSERT INTO LeagueStageBoundaries VALUES(100,100,200)');
+    recordedSeries(f,{stage:'g',bestOf:2,winners:[1,4]});
+    recordedSeries(f,{id:10,stage:'g'});
+    const query={matchId:match.id,team1Id:1,team2Id:4,bestOf:3};
+    assert.deepEqual(playoffSeriesCandidates(f.db,100,query).map(item=>[item.seriesId,item.correctsStage]),[[50,true]]);
+    match.seriesId=10;assert.throws(()=>f.save(view.playoffBracket),/Only playoff games/);
+    match.seriesId=50;const saved=f.save(view.playoffBracket);
+    assert.equal(saved.matchDetails[match.id].bestOf,3);
+    assert.equal(saved.matchDetails[match.id].seriesStatus,'in_progress');
+    assert.equal(f.db.prepare('SELECT Stage FROM SeriesInfo WHERE SeriesId=50').get().Stage,'p');
+    assert.equal(saved.playoffBracket.upperBracket[1].matches[0].team1Id,null);
+  }finally{f.close();}
+});
+
+test('series attachments reject wrong teams, leagues, formats and existing claims without changing the bracket',()=>{
+  const f=fixture();try {
+    const view=f.save(f.bracket),match=view.playoffBracket.upperBracket[0].matches[0],revision=view.revision;
+    recordedSeries(f,{id:51,teams:[2,3]});
+    recordedSeries(f,{id:52,leagueId:200});
+    recordedSeries(f,{id:53,bestOf:5});
+    recordedSeries(f,{id:54,bestOf:3,bracketMatchId:'gf-m1'});
+    for(const [id,message]of [[51,/both teams/],[52,/this league/],[53,/format must match/],[54,/already attached/],[999,/this league/]]) {
+      match.seriesId=id;assert.throws(()=>f.save(view.playoffBracket),message);
+      assert.equal(readPlayoffBracket(f.db,100).revision,revision);
+    }
+    recordedSeries(f,{id:55,winners:[1,1,4]});match.seriesId=55;
+    assert.throws(()=>f.save(view.playoffBracket),/conflict with this playoff format/);
+    assert.equal(f.db.prepare('SELECT 1 FROM SeriesLifecycle WHERE SeriesId=55').get(),undefined);
+    recordedSeries(f,{id:56});f.db.exec('UPDATE MatchTeam SET TeamDire=3 WHERE MatchId=560');match.seriesId=56;
+    assert.throws(()=>f.save(view.playoffBracket),/Every recorded game/);
+    recordedSeries(f,{id:57});
+    f.db.exec('UPDATE MatchLeague SET LeagueId=200 WHERE MatchId=570');match.seriesId=57;
+    assert.throws(()=>f.save(view.playoffBracket),/Every recorded game/);
+  }finally{f.close();}
+});
+
+test('attachments cannot replace the participants of a downstream played match',()=>{
+  const f=fixture();try {
+    let view=f.save(f.bracket),match=view.playoffBracket.upperBracket[0].matches[0];
+    recordedSeries(f,{winners:[4,4]});
+    match.team1Score=2;view.playoffBracket.upperBracket[0].matches[1].team1Score=2;
+    view=f.save(view.playoffBracket);view.playoffBracket.upperBracket[1].matches[0].team1Score=1;
+    view=f.save(view.playoffBracket);const before=view.revision;
+    view.playoffBracket.upperBracket[0].matches[0].seriesId=50;
+    assert.throws(()=>f.save(view.playoffBracket),/already has a result/);
+    assert.equal(readPlayoffBracket(f.db,100).revision,before);
+    assert.equal(f.db.prepare('SELECT 1 FROM SeriesLifecycle WHERE SeriesId=50').get(),undefined);
+  }finally{f.close();}
+});
 
 test('seed suggestions fill both qualified pools once and paths have unique readable labels',()=>{
   const f=fixture();try {
@@ -128,11 +237,22 @@ test('playoff endpoints retain admin authentication and public responses expose 
     server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
     const url=`http://127.0.0.1:${server.address().port}`;
     assert.equal((await fetch(url+'/admin/playoffBracket')).status,403);
+    assert.equal((await fetch(url+'/admin/playoffBracket/series?matchId=ub-r1-m1&team1Id=1&team2Id=4&bestOf=3')).status,403);
     assert.equal((await fetch(url+'/admin/saveBracket',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,403);
     const initial=await(await fetch(url+'/admin/playoffBracket',{headers:{'x-admin':'yes'}})).json();
     f.bracket.roundDueDates={'upper:1':'2026-12-22'};
     const saved=await fetch(url+'/admin/saveBracket',{method:'POST',headers:{'Content-Type':'application/json','x-admin':'yes'},body:JSON.stringify({bracketData:f.bracket,revision:initial.revision})});
     assert.equal(saved.status,200);
+    recordedSeries(f);
+    const options=await fetch(url+'/admin/playoffBracket/series?matchId=ub-r1-m1&team1Id=1&team2Id=4&bestOf=3',{headers:{'x-admin':'yes'}});
+    assert.equal(options.status,200);assert.equal(options.headers.get('cache-control'),'private, no-store');
+    assert.equal((await options.json()).series[0].seriesId,50);
+    const attached=f.bracket;attached.upperBracket[0].matches[0].seriesId=50;
+    const current=readPlayoffBracket(f.db,100);
+    const linked=await fetch(url+'/admin/saveBracket',{method:'POST',headers:{'Content-Type':'application/json','x-admin':'yes'},
+      body:JSON.stringify({bracketData:attached,revision:current.revision})});
+    assert.equal(linked.status,200);assert.equal((await linked.json()).matchDetails['ub-r1-m1'].seriesId,50);
+    assert.equal((await fetch(url+'/admin/playoffBracket/series?matchId=unknown&team1Id=1&team2Id=4&bestOf=3',{headers:{'x-admin':'yes'}})).status,400);
     const publicData=await(await fetch(url+'/getCurrentBracket?leagueId=100')).json();
     assert.deepEqual(Object.keys(publicData).sort(),['matchDetails','playoffBracket']);
     assert.deepEqual(publicData.playoffBracket.roundDueDates,{'upper:1':'2026-12-22'});

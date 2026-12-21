@@ -1,5 +1,5 @@
 import express from 'express';
-import {readPlayoffBracket,savePlayoffBracket} from '../config/playoffBracketAdmin.js';
+import {readPlayoffBracket,savePlayoffBracket,playoffSeriesCandidates} from '../config/playoffBracketAdmin.js';
 import {bracketChallengeStatus,closeBracketChallenge,ensureBracketChallengeSchema,publishBracketChallenge,readBracketChallenge,saveBracketChallengeEntry} from '../config/bracketChallengeStore.js';
 import {requestAccountId} from './utility/requestAccountId.js';
 
@@ -22,6 +22,11 @@ export function createPlayoffRouter({db,activeLeague,publicLeague=activeLeague,a
     if(req.query.leagueId!=null&&(!Number.isSafeInteger(leagueId)||leagueId<=0))return res.status(400).json({error:'Invalid league.'});
     if(!leagueId)return res.json({playoffBracket:null,matchDetails:{}});
     const {playoffBracket,matchDetails}=readPlayoffBracket(db,leagueId);return res.json({playoffBracket,matchDetails});
+  }));
+  router.get('/admin/playoffBracket/series',endpoint((req,res)=>{
+    res.set('Cache-Control','private, no-store');const leagueId=activeLeague();
+    if(!leagueId)return res.status(409).json({error:'Select an active league.'});
+    return res.json({series:playoffSeriesCandidates(db,leagueId,req.query)});
   }));
   router.post('/admin/saveBracket',endpoint((req,res)=>{
     const leagueId=activeLeague();if(!leagueId)return res.status(409).json({error:'Select an active league.'});

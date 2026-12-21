@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {ensureMatchResultsSchema,hasTable,resultsChanged} from './matchResultsSchema.js';
-import {associateTrackedSeries,stageForLeagueMatch} from './seriesLifecycle.js';
+import {associateTrackedSeries,refreshSeriesLifecycle,stageForLeagueMatch} from './seriesLifecycle.js';
 import {fetchOpenDota} from './openDotaClient.js';
 import {importLeagueMatch,enrichLeagueMatch} from './importLeagueMatch.js';
 import {withSqliteBusyRetry} from './warehouseConnection.js';
@@ -21,6 +21,7 @@ export function observeLeagueMatches(db,leagueId,matches,now=new Date()) {
       const previous=db.prepare('SELECT * FROM TrackedLeagueMatches WHERE MatchId=?').get(m.MatchId);
       db.prepare(`INSERT INTO TrackedLeagueMatches(MatchId,LeagueId,Stage,TeamRad,TeamDire,FirstSeenAt,LastSeenAt,StartedAt,WorkerEligible)
         VALUES(?,?,?,?,?,?,?,?,1) ON CONFLICT(MatchId) DO UPDATE SET LastSeenAt=excluded.LastSeenAt,MissingSince=NULL,
+        Stage=CASE WHEN SeriesId IS NULL THEN excluded.Stage ELSE Stage END,
         TeamRad=COALESCE(excluded.TeamRad,TeamRad),TeamDire=COALESCE(excluded.TeamDire,TeamDire),
         ResultStatus=CASE WHEN ResultStatus IN ('pending','live') THEN 'live' ELSE ResultStatus END`)
         .run(m.MatchId,leagueId,stage,m.RadiantTeamId,m.DireTeamId,now.toISOString(),now.toISOString(),iso(now.getTime()-Math.max(0,m.GameDuration||0)*1000));
@@ -28,7 +29,7 @@ export function observeLeagueMatches(db,leagueId,matches,now=new Date()) {
       if(!tracked.SeriesId) {
         const result=associateTrackedSeries(db,tracked,now);
         if(result.issue)db.prepare('UPDATE TrackedLeagueMatches SET LastError=? WHERE MatchId=?').run(result.issue,m.MatchId);
-      }
+      }else if(tracked.Stage!==stage)refreshSeriesLifecycle(db,tracked.SeriesId,now);
       if(!previous||previous.MissingSince)resultsChanged(db);
     }
     if(playoffObserved&&hasTable(db,'PlayoffChallenges')) {

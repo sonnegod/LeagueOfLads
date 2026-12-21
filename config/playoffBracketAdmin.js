@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {playoffMatches,playoffResult,playoffFormat,playoffHasResult,playoffSources,resolvePlayoffProgression,generatePlayoffBracket} from '../shared/playoffBracket.js';
 import {hasTable,resultsChanged} from './matchResultsSchema.js';
-import {refreshSeriesLifecycle,advanceCompletedPlayoffSeries} from './seriesLifecycle.js';
+import {refreshSeriesLifecycle,advanceCompletedPlayoffSeries,stageForLeagueMatch} from './seriesLifecycle.js';
 import {markBettingDirty} from '../betting/refreshQueue.js';
 
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
@@ -68,6 +68,72 @@ export function readPlayoffBracket(db,leagueId) {
   }
   return {leagueId,playoffBracket:bracket,revision:version(raw),matchDetails:details,result,grandFinalDefault:defaults?.GrandFinalBestOf||null};
 }
+function attachmentTarget(db,leagueId,match,seriesId,matches) {
+  if(!Number.isSafeInteger(seriesId)||seriesId<=0)fail('Select a valid recorded series.');
+  const series=db.prepare('SELECT * FROM SeriesInfo WHERE SeriesId=?').get(seriesId);
+  if(!series||series.LeagueId!==leagueId)fail('The series must belong to this league.');
+  if(!match.team1Id||!match.team2Id||!samePair(series.Team1,series.Team2,match.team1Id,match.team2Id))fail('The series must contain both teams in this matchup.');
+  const lifecycle=db.prepare('SELECT * FROM SeriesLifecycle WHERE SeriesId=?').get(seriesId);
+  if(matches.some(other=>other.id!==match.id&&Number(other.seriesId)===seriesId)||lifecycle?.BracketMatchId&&lifecycle.BracketMatchId!==String(match.id))
+    fail('This series is already attached to another playoff match.',409);
+  if(db.prepare(`SELECT 1 FROM SeriesLifecycle l JOIN SeriesInfo s USING(SeriesId)
+    WHERE s.LeagueId=? AND l.BracketMatchId=? AND l.SeriesId<>?`).get(leagueId,String(match.id),seriesId))
+    fail('This playoff match already has a recorded series.',409);
+  const games=db.prepare(`SELECT ids.MatchId,m.TeamRad,m.TeamDire,ml.LeagueId RecordedLeagueId,t.LeagueId TrackedLeagueId
+    FROM (SELECT MatchId FROM SeriesMatch WHERE SeriesId=? UNION SELECT MatchId FROM TrackedLeagueMatches WHERE SeriesId=?) ids
+    LEFT JOIN MatchTeam m USING(MatchId) LEFT JOIN MatchLeague ml USING(MatchId) LEFT JOIN TrackedLeagueMatches t USING(MatchId)`).all(seriesId,seriesId);
+  if(!games.length)fail('The series has no tracked or recorded games.');
+  if(games.some(game=>game.RecordedLeagueId!=null&&game.RecordedLeagueId!==leagueId||game.TrackedLeagueId!=null&&game.TrackedLeagueId!==leagueId
+    ||game.TeamRad!=null&&!samePair(game.TeamRad,game.TeamDire,match.team1Id,match.team2Id)))
+    fail('Every recorded game must belong to this league and matchup.');
+  if(series.Stage!=='p'&&games.some(({MatchId})=>stageForLeagueMatch(db,leagueId,MatchId)!=='p'))
+    fail('Only playoff games can be attached to the playoff bracket.');
+  if(series.Stage==='p'&&lifecycle?.BestOf&&lifecycle.BestOf!==match.bestOf)fail('The recorded series format must match this playoff match.');
+  const event=hasTable(db,'ScheduledEvents')?db.prepare(`SELECT * FROM ScheduledEvents WHERE SeriesId=? AND Stage='playoff'
+    AND Status NOT IN ('cancelled','replaced','forfeit')`).get(seriesId):null;
+  if(event&&event.BestOf!==match.bestOf)fail('Update the scheduled fixture format first so its rules match the bracket.',409);
+  return {series,lifecycle,event};
+}
+
+export function playoffSeriesCandidates(db,leagueId,{matchId,team1Id,team2Id,bestOf}) {
+  const current=readPlayoffBracket(db,leagueId),matches=playoffMatches(current.playoffBracket);
+  const original=matches.find(match=>String(match.id)===matchId);
+  if(!original)fail('Save the bracket before attaching a recorded series.');
+  const match={...original,team1Id:Number(team1Id),team2Id:Number(team2Id),bestOf:Number(bestOf)};
+  if(![match.team1Id,match.team2Id].every(id=>Number.isSafeInteger(id)&&id>0)||match.team1Id===match.team2Id)
+    fail('Both teams must be known before attaching a series.');
+  if(!(match.bracket==='grand'?[3,5]:[3]).includes(match.bestOf))fail('Choose a valid playoff format.');
+  const rows=db.prepare(`SELECT * FROM SeriesInfo WHERE LeagueId=? AND ((Team1=? AND Team2=?) OR (Team1=? AND Team2=?))
+    ORDER BY SeriesId DESC`).all(leagueId,match.team1Id,match.team2Id,match.team2Id,match.team1Id);
+  return rows.flatMap(series=>{
+    try{attachmentTarget(db,leagueId,match,series.SeriesId,matches);}catch(error){if(error.status)return [];throw error;}
+    const games=db.prepare(`SELECT DISTINCT m.MatchId,m.WinnerId FROM SeriesMatch sm JOIN MatchTeam m USING(MatchId)
+      WHERE sm.SeriesId=? AND m.Rehost=0 AND (SELECT COUNT(DISTINCT PlayerId) FROM MatchPlayer p WHERE p.MatchId=m.MatchId)=10
+      ${hasTable(db,'OfficialMatchStatus')?"AND NOT EXISTS(SELECT 1 FROM OfficialMatchStatus c WHERE c.MatchId=m.MatchId AND c.Status IN ('abandoned','superseded'))":''}`).all(series.SeriesId);
+    const team1Score=games.filter(game=>game.WinnerId===match.team1Id).length,team2Score=games.filter(game=>game.WinnerId===match.team2Id).length;
+    const pending=db.prepare("SELECT 1 FROM TrackedLeagueMatches WHERE SeriesId=? AND ResultStatus NOT IN ('imported','remake') LIMIT 1").get(series.SeriesId);
+    const status=Math.max(team1Score,team2Score)===(match.bestOf+1)/2&&!pending?'completed':'in_progress';
+    return [{seriesId:series.SeriesId,date:series.DateCreated,team1Score,team2Score,status,correctsStage:series.Stage!=='p'}];
+  });
+}
+
+function attachPlayoffSeries(db,leagueId,match,matches) {
+  const {series,event}=attachmentTarget(db,leagueId,match,match.seriesId,matches);
+  db.prepare("UPDATE SeriesInfo SET Stage='p' WHERE SeriesId=?").run(series.SeriesId);
+  db.prepare(`INSERT INTO SeriesLifecycle(SeriesId,EventId,BestOf,FormatSource,BracketMatchId,UpdatedAt)
+    VALUES(?,?,?,'bracket',?,?) ON CONFLICT(SeriesId) DO UPDATE SET EventId=excluded.EventId,
+    BestOf=excluded.BestOf,FormatSource=excluded.FormatSource,BracketMatchId=excluded.BracketMatchId,UpdatedAt=excluded.UpdatedAt`)
+    .run(series.SeriesId,event?.EventId||null,match.bestOf,String(match.id),new Date().toISOString());
+  db.prepare("UPDATE TrackedLeagueMatches SET Stage='p',EventId=? WHERE SeriesId=?").run(event?.EventId||null,series.SeriesId);
+  const state=refreshSeriesLifecycle(db,series.SeriesId);
+  if(state.Status==='needs_review')fail('The recorded games conflict with this playoff format. Correct the series before attaching it.',409);
+  match.team1Score=match.team1Id===series.Team1?state.Team1Wins:state.Team2Wins;
+  match.team2Score=match.team1Id===series.Team1?state.Team2Wins:state.Team1Wins;
+  match.seriesStatus=state.Status;match.resultSource='recorded';
+  // In-progress links live in SeriesLifecycle so the normal clinch handler can
+  // attach the final result and advance both teams when the remaining games arrive.
+  if(state.Status!=='completed')match.seriesId=null;
+}
 export function savePlayoffBracket(db,leagueId,{bracketData,revision},audit=()=>{}) {
   return db.transaction(()=>{
     const current=readPlayoffBracket(db,leagueId);
@@ -84,6 +150,7 @@ export function savePlayoffBracket(db,leagueId,{bracketData,revision},audit=()=>
     const old=new Map(playoffMatches(current.playoffBracket).map(match=>[match.id,match]));
     const started=playoffMatches(current.playoffBracket).some(match=>playoffHasResult(match)||current.matchDetails[match.id]?.seriesId);
     const challengePublished=hasTable(db,'PlayoffChallenges')&&db.prepare('SELECT 1 FROM PlayoffChallenges WHERE LeagueId=?').get(leagueId);
+    const attachments=[];
     for(const match of matches) {
       match.bestOf=playoffFormat(match);
       if(match.bracket==='grand'?![3,5].includes(match.bestOf):match.bestOf!==3)fail('Playoffs use BO3. Choose BO3 or BO5 for the grand final.');
@@ -103,7 +170,11 @@ export function savePlayoffBracket(db,leagueId,{bracketData,revision},audit=()=>
       if((match.team1Score||match.team2Score)&&(!match.team1Id||!match.team2Id))fail('Both teams must be known before entering a score.');
       const previous=old.get(match.id),detail=current.matchDetails[match.id];
       if(detail?.eventId&&detail.bestOf!==match.bestOf)fail('Update the scheduled fixture format first so its rules match the bracket.',409);
-      if(identity(match.seriesId)!==identity(previous?.seriesId))fail('Series links are supplied by recorded games.');
+      match.seriesId=identity(match.seriesId);
+      if(match.seriesId!==identity(previous?.seriesId)) {
+        if(!match.seriesId||detail?.seriesId&&detail.seriesId!==match.seriesId)fail('This match already has a recorded series. Correct its games in the match editor instead.',409);
+        attachments.push(match);
+      }
       if(detail?.seriesId&&previous) {
         if(['team1Id','team2Id','team1Score','team2Score'].some(key=>Number(match[key]||0)!==Number(previous[key]||0)))
           fail('This match has a recorded series. Correct its games in the match editor instead.',409);
@@ -111,6 +182,14 @@ export function savePlayoffBracket(db,leagueId,{bracketData,revision},audit=()=>
       }
     }
     if(ids.size!==entrants.size)fail('Every qualified team needs a starting slot.');
+    for(const match of matches) {
+      const detail=current.matchDetails[match.id];
+      if(detail?.seriesId&&!attachments.includes(match)) {
+        match.team1Score=detail.team1Score??match.team1Score;match.team2Score=detail.team2Score??match.team2Score;
+        match.seriesStatus=detail.seriesStatus;
+      }
+    }
+    for(const match of attachments)attachPlayoffSeries(db,leagueId,match,matches);
     const resolved=resolvePlayoffProgression(bracket);
     if(resolved.errors.length)fail(resolved.errors[0],409);
     db.prepare(`INSERT INTO PlayoffBracket(LeagueId,PlayoffStructure) VALUES(?,?) ON CONFLICT(LeagueId) DO UPDATE SET PlayoffStructure=excluded.PlayoffStructure`)

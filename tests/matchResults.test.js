@@ -422,6 +422,71 @@ test('repairing a previously misclassified playoff series advances the bracket u
     assert.equal(f.db.prepare('SELECT Revision FROM MatchResultsState WHERE Id=1').get().Revision,revision+1);
   }finally{f.close();}
 });
+
+test('a saved BO2 classification is repaired before the next playoff game is paired',()=>{
+  const f=fixture();try {
+    const event=f.schedules.save(1,{team1Key:11,team2Key:12,stage:'regular',bestOf:2,scheduledStartUtc:start.toISOString()});
+    const bracket={upperBracket:[{matches:[{id:'ub',team1Id:1001,team2Id:1002}]}],lowerBracket:[],grandFinals:[]};
+    f.db.prepare('INSERT INTO PlayoffBracket VALUES(100,?)').run(JSON.stringify(bracket));
+    const first=importLeagueMatch(f.db,payload(3),queued(f,3),start);
+    assert.equal(refreshSeriesLifecycle(f.db,first.seriesId,start).BestOf,2);
+    f.db.exec('INSERT INTO LeagueStageBoundaries VALUES(100,1,2)');
+    const now=new Date(+start+3600000);
+    observeLeagueMatches(f.db,100,[{MatchId:4,RadiantTeamId:1002,DireTeamId:1001,GameDuration:0}],now);
+    const tracked=f.db.prepare('SELECT * FROM TrackedLeagueMatches WHERE MatchId=4').get();
+    assert.equal(tracked.SeriesId,first.seriesId);
+    importLeagueMatch(f.db,payload(4,{offset:3600,swap:true}),tracked,now);
+    const state=refreshSeriesLifecycle(f.db,first.seriesId,now);
+    assert.equal(state.BestOf,3);assert.equal(state.Status,'in_progress');
+    assert.equal(state.EventId,null);assert.equal(f.schedules.get(event.EventId).BestOf,2);
+    assert.deepEqual([state.Team1Wins,state.Team2Wins],[1,1]);
+    assert.equal(f.db.prepare('SELECT Stage FROM SeriesInfo WHERE SeriesId=?').get(first.seriesId).Stage,'p');
+    assert.deepEqual(f.db.prepare('SELECT DISTINCT Stage FROM TrackedLeagueMatches').all(),[{Stage:'p'}]);
+    const thirdNow=new Date(+start+7200000);
+    observeLeagueMatches(f.db,100,[{MatchId:5,RadiantTeamId:1001,DireTeamId:1002,GameDuration:0}],thirdNow);
+    const third=f.db.prepare('SELECT * FROM TrackedLeagueMatches WHERE MatchId=5').get();
+    assert.equal(third.SeriesId,first.seriesId);
+    importLeagueMatch(f.db,payload(5,{offset:7200}),third,thirdNow);
+    assert.equal(refreshSeriesLifecycle(f.db,first.seriesId,thirdNow).Status,'completed');
+    const saved=JSON.parse(f.db.prepare('SELECT PlayoffStructure FROM PlayoffBracket').get().PlayoffStructure);
+    assert.equal(saved.upperBracket[0].matches[0].seriesId,first.seriesId);
+  }finally{f.close();}
+});
+
+test('stage reconciliation preserves historical games and rolls back an ambiguous playoff repair',()=>{
+  const f=fixture();try {
+    const first=importLeagueMatch(f.db,payload(3),queued(f,3),start);
+    f.db.exec('INSERT INTO LeagueStageBoundaries VALUES(100,3,4)');
+    assert.equal(refreshSeriesLifecycle(f.db,first.seriesId,start).BestOf,2,'A group game remains BO2 during playoffs');
+    f.db.exec('UPDATE LeagueStageBoundaries SET GroupEndMatchId=1,TieBreakerEndMatchId=2');
+    assert.throws(()=>refreshSeriesLifecycle(f.db,first.seriesId,start),/unique playoff matchup/);
+    assert.equal(f.db.prepare('SELECT Stage FROM SeriesInfo WHERE SeriesId=?').get(first.seriesId).Stage,'g');
+    assert.equal(f.db.prepare('SELECT BestOf FROM SeriesLifecycle WHERE SeriesId=?').get(first.seriesId).BestOf,2);
+    f.db.prepare('INSERT INTO PlayoffBracket VALUES(100,?)').run(JSON.stringify({
+      upperBracket:[{matches:[{id:'ub',team1Id:1001,team2Id:1002}]}],lowerBracket:[],grandFinals:[]}));
+    const repaired=refreshSeriesLifecycle(f.db,first.seriesId,start);
+    assert.equal(repaired.BestOf,3);assert.equal(repaired.Status,'in_progress');
+    const revision=f.db.prepare('SELECT Revision FROM MatchResultsState').get().Revision;
+    refreshSeriesLifecycle(f.db,first.seriesId,start);
+    assert.equal(f.db.prepare('SELECT Revision FROM MatchResultsState').get().Revision,revision,'Repeated refreshes do not repeat the repair');
+  }finally{f.close();}
+});
+
+test('a live series saved as BO2 is repaired on its next observation before any result arrives',()=>{
+  const f=fixture();try {
+    f.db.prepare('INSERT INTO PlayoffBracket VALUES(100,?)').run(JSON.stringify({
+      upperBracket:[{matches:[{id:'ub',team1Id:1001,team2Id:1002}]}],lowerBracket:[],grandFinals:[]}));
+    const live={MatchId:3,RadiantTeamId:1001,DireTeamId:1002,GameDuration:0};
+    observeLeagueMatches(f.db,100,[live],start);
+    const {SeriesId}=f.db.prepare('SELECT SeriesId FROM TrackedLeagueMatches').get();
+    f.db.exec('INSERT INTO LeagueStageBoundaries VALUES(100,1,2)');
+    observeLeagueMatches(f.db,100,[live],new Date(+start+1000));
+    const state=refreshSeriesLifecycle(f.db,SeriesId,start);
+    assert.equal(state.BestOf,3);assert.equal(state.Status,'in_progress');
+    assert.equal(state.games.length,0);
+    assert.equal(f.db.prepare('SELECT Stage FROM TrackedLeagueMatches').get().Stage,'p');
+  }finally{f.close();}
+});
 test('nightly closes a one-game series, preserves scores and standings, and ordinary refreshes keep it closed',()=>{
   const f=fixture();try {
     const {seriesId}=importLeagueMatch(f.db,payload(),queued(f),start);

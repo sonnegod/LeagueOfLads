@@ -155,6 +155,10 @@ or BO5. Teams advance only after a clinch, and linked series scores come from
 the recorded games. Saves check the latest bracket revision so newer results
 cannot be overwritten by an older editor. The public bracket includes explicit
 winner/loser paths, schedules, series links and a team search.
+In a match's editor, choose **Recorded series**, apply the change, then save the
+bracket to attach an existing series between those teams. Scores follow its
+recorded games. Misclassified group/tiebreaker series can be attached when every
+game is after the playoff boundary; saving corrects their stage and playoff format.
 
 Once a league starts, admins can open **Admin > League > Schedule** to set the first
 window's date and the pace of play. The default is **3 series per team every 2 weeks**;
@@ -298,6 +302,11 @@ series; later default changes do not rewrite existing series. Unknown formats or
 ambiguous fixture matches require admin review. A lead or idle period does not
 complete a series. Playoff advancement uses the completed series bound to that
 specific bracket match, so a prior encounter cannot also resolve a grand final.
+Live tracking and result refreshes reconcile a saved group/tiebreaker classification
+when every tracked or imported game is after the playoff boundary and a unique
+bracket matchup confirms the format. This keeps subsequent games in the same series.
+To repair an affected series immediately on the server, run
+`node scripts/league/checkPlayoffSeries.js --repair-series SERIES_ID`.
 
 OpenDota calls from result imports, replay enrichment and public-player jobs share
 a persistent budget: **30 requests/minute and 45,000/month** by default, counting
