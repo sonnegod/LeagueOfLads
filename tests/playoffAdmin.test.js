@@ -202,7 +202,7 @@ test('round due dates are optional, validated, and can be edited or cleared afte
   }finally{f.close();}
 });
 
-test('recorded live series show actual progress and reject manual score edits',()=>{
+test('recorded live series allow manual scores and advance while retaining the series link',()=>{
   const f=fixture();try {
     const current=f.save(f.bracket),match=current.playoffBracket.upperBracket[0].matches[0];
     f.db.prepare("INSERT INTO SeriesInfo(SeriesId,Team1,Team2,LeagueId,Stage,DateCreated) VALUES(50,?,?,100,'p','2026-11-10')").run(match.team1Id,match.team2Id);
@@ -210,7 +210,72 @@ test('recorded live series show actual progress and reject manual score edits',(
     const view=readPlayoffBracket(f.db,100);assert.equal(view.matchDetails[match.id].seriesId,50);assert.equal(view.matchDetails[match.id].team1Score,1);
     assert.equal(view.matchDetails[match.id].seriesStatus,'in_progress');
     view.playoffBracket.upperBracket[0].matches[0].team1Score=2;
-    assert.throws(()=>f.save(view.playoffBracket),/recorded series/);
+    const saved=f.save(view.playoffBracket),linked=saved.playoffBracket.upperBracket[0].matches[0];
+    assert.deepEqual([linked.seriesId,linked.team1Score,linked.team2Score,linked.resultSource],[50,2,0,'manual']);
+    assert.equal(saved.playoffBracket.upperBracket[1].matches[0].team1Id,match.team1Id);
+    assert.equal(saved.playoffBracket.lowerBracket[1].matches[0].team2Id,match.team2Id);
+    assert.equal(playoffResult({...linked,...saved.matchDetails[match.id]}).complete,true);
+    assert.equal(f.db.prepare('SELECT Team1Wins FROM SeriesLifecycle WHERE SeriesId=50').get().Team1Wins,1);
+  }finally{f.close();}
+});
+
+test('manual scores can be applied when attaching a series and survive later imports and saves',()=>{
+  const f=fixture();try {
+    const view=f.save(f.bracket),match=view.playoffBracket.upperBracket[0].matches[0];
+    recordedSeries(f);
+    Object.assign(match,{seriesId:50,team1Score:0,team2Score:1,resultSource:'manual',seriesStatus:'in_progress'});
+    let saved=f.save(view.playoffBracket);
+    assert.equal(saved.playoffBracket.upperBracket[1].matches[0].team1Id,null);
+    assert.equal(saved.playoffBracket.upperBracket[0].matches[0].seriesId,50);
+    recordedGame(f,50,501,[1,4],1,100,1);
+    refreshSeriesLifecycle(f.db,50);advanceCompletedPlayoffSeries(f.db,100);
+    saved=f.save(readPlayoffBracket(f.db,100).playoffBracket);
+    let linked=saved.playoffBracket.upperBracket[0].matches[0];
+    assert.deepEqual([linked.team1Score,linked.team2Score,linked.resultSource],[0,1,'manual']);
+    assert.equal(saved.matchDetails[match.id].team1Score,undefined,'Recorded details must not replace the manual score');
+    assert.equal(saved.playoffBracket.upperBracket[1].matches[0].team1Id,null);
+    linked.team2Score=2;saved=f.save(saved.playoffBracket);
+    linked=saved.playoffBracket.upperBracket[0].matches[0];
+    assert.equal(playoffResult({...linked,...saved.matchDetails[match.id]}).complete,true);
+    assert.equal(saved.playoffBracket.upperBracket[1].matches[0].team1Id,4);
+    assert.equal(saved.playoffBracket.lowerBracket[1].matches[0].team2Id,1);
+    assert.equal(f.db.prepare('SELECT Team1Wins FROM SeriesLifecycle WHERE SeriesId=50').get().Team1Wins,2);
+  }finally{f.close();}
+});
+
+test('completed attached scores can be overridden, cleared and validated without detaching',()=>{
+  const f=fixture();try {
+    const view=f.save(f.bracket),match=view.playoffBracket.upperBracket[0].matches[0];
+    recordedSeries(f,{winners:[1,1]});match.seriesId=50;
+    let saved=f.save(view.playoffBracket),linked=saved.playoffBracket.upperBracket[0].matches[0];
+    Object.assign(linked,{team1Score:0,team2Score:2,resultSource:'manual'});
+    saved=f.save(saved.playoffBracket);
+    assert.equal(saved.playoffBracket.upperBracket[1].matches[0].team1Id,4);
+    assert.equal(saved.playoffBracket.lowerBracket[1].matches[0].team2Id,1);
+    linked=saved.playoffBracket.upperBracket[0].matches[0];
+    linked.team2Score=0;saved=f.save(saved.playoffBracket);
+    assert.equal(saved.playoffBracket.upperBracket[0].matches[0].seriesId,50);
+    assert.equal(saved.playoffBracket.upperBracket[1].matches[0].team1Id,null);
+    assert.equal(saved.playoffBracket.lowerBracket[1].matches[0].team2Id,null);
+    const revision=saved.revision;
+    saved.playoffBracket.upperBracket[0].matches[0].team1Score=3;
+    assert.throws(()=>f.save(saved.playoffBracket),/valid BO3 score/);
+    assert.equal(readPlayoffBracket(f.db,100).revision,revision);
+  }finally{f.close();}
+});
+
+test('manual overrides still protect participants in downstream played matches',()=>{
+  const f=fixture();try {
+    const view=f.save(f.bracket),match=view.playoffBracket.upperBracket[0].matches[0];
+    recordedSeries(f,{winners:[1,1]});match.seriesId=50;
+    view.playoffBracket.upperBracket[0].matches[1].team1Score=2;
+    let saved=f.save(view.playoffBracket);
+    saved.playoffBracket.upperBracket[1].matches[0].team1Score=1;
+    saved=f.save(saved.playoffBracket);
+    const linked=saved.playoffBracket.upperBracket[0].matches[0];
+    Object.assign(linked,{team1Score:0,team2Score:2,resultSource:'manual'});
+    assert.throws(()=>f.save(saved.playoffBracket),/already has a result/);
+    assert.equal(readPlayoffBracket(f.db,100).revision,saved.revision);
   }finally{f.close();}
 });
 

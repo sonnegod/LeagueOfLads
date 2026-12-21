@@ -61,7 +61,7 @@ export function readPlayoffBracket(db,leagueId) {
       JOIN TrackedLeagueMatches t USING(MatchId) WHERE t.SeriesId=? LIMIT 1`).get(lifecycle.SeriesId);
     details[match.id]={seriesId:connected?lifecycle.SeriesId:match.seriesId||null,
       bestOf:event?.BestOf||lifecycle?.BestOf||playoffFormat({...match,bracket:finals.some(final=>final.id===match.id)?'grand':match.bracket},defaults?.GrandFinalBestOf),
-      ...(connected?{team1Score:Number(match.team1Id)===lifecycle.Team1?lifecycle.Team1Wins:lifecycle.Team2Wins,
+      ...(connected&&match.resultSource!=='manual'?{team1Score:Number(match.team1Id)===lifecycle.Team1?lifecycle.Team1Wins:lifecycle.Team2Wins,
         team2Score:Number(match.team1Id)===lifecycle.Team1?lifecycle.Team2Wins:lifecycle.Team1Wins,seriesStatus:lifecycle.Status}:{}),
       kickoff:event?.ScheduledStartUtc||null,live:Boolean(live),eventId:event?.EventId||null,
       ...(lifecycle&&!connected?{seriesStatus:'needs_review'}:{})};
@@ -127,6 +127,7 @@ function attachPlayoffSeries(db,leagueId,match,matches) {
   db.prepare("UPDATE TrackedLeagueMatches SET Stage='p',EventId=? WHERE SeriesId=?").run(event?.EventId||null,series.SeriesId);
   const state=refreshSeriesLifecycle(db,series.SeriesId);
   if(state.Status==='needs_review')fail('The recorded games conflict with this playoff format. Correct the series before attaching it.',409);
+  if(match.resultSource==='manual')return;
   match.team1Score=match.team1Id===series.Team1?state.Team1Wins:state.Team2Wins;
   match.team2Score=match.team1Id===series.Team1?state.Team2Wins:state.Team1Wins;
   match.seriesStatus=state.Status;match.resultSource='recorded';
@@ -176,15 +177,23 @@ export function savePlayoffBracket(db,leagueId,{bracketData,revision},audit=()=>
         attachments.push(match);
       }
       if(detail?.seriesId&&previous) {
-        if(['team1Id','team2Id','team1Score','team2Score'].some(key=>Number(match[key]||0)!==Number(previous[key]||0)))
+        if(['team1Id','team2Id'].some(key=>Number(match[key]||0)!==Number(previous[key]||0)))
           fail('This match has a recorded series. Correct its games in the match editor instead.',409);
         if(detail.bestOf&&match.bestOf!==detail.bestOf)fail('The format must match the linked fixture or recorded series.',409);
+        if(['team1Score','team2Score'].some(key=>Number(match[key])!==Number(previous[key]||0))
+          &&['team1Score','team2Score'].some(key=>Number(match[key])!==Number(detail[key]??previous[key]??0)))
+          match.resultSource='manual';
+      }
+      if(match.resultSource==='manual') {
+        // An override owns the bracket result without changing the recorded games.
+        match.seriesId=match.seriesId||detail?.seriesId||null;
+        delete match.seriesStatus;
       }
     }
     if(ids.size!==entrants.size)fail('Every qualified team needs a starting slot.');
     for(const match of matches) {
       const detail=current.matchDetails[match.id];
-      if(detail?.seriesId&&!attachments.includes(match)) {
+      if(detail?.seriesId&&!attachments.includes(match)&&match.resultSource!=='manual') {
         match.team1Score=detail.team1Score??match.team1Score;match.team2Score=detail.team2Score??match.team2Score;
         match.seriesStatus=detail.seriesStatus;
       }

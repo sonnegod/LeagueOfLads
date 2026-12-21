@@ -11,9 +11,11 @@ async function request(path,options={}) {
 const sourceLabel=team=>team?`${team.GroupName||'Group'}${team.GroupRank?` · #${team.GroupRank}`:''}${team.TiebreakerName?` · ${team.TiebreakerName}${team.TiebreakerRank?` #${team.TiebreakerRank}`:''}`:''}`:'';
 
 function MatchEditor({match,detail={},label,published,onApply,onClose}) {
-  const [a,setA]=useState(String(detail.team1Score??match.team1Score??0)),[b,setB]=useState(String(detail.team2Score??match.team2Score??0));
+  const [a,setA]=useState(String((match.resultSource==='manual'?match.team1Score:detail.team1Score)??match.team1Score??0)),
+    [b,setB]=useState(String((match.resultSource==='manual'?match.team2Score:detail.team2Score)??match.team2Score??0));
   const [bestOf,setBestOf]=useState(String(detail.bestOf||playoffFormat(match)||'')),[error,setError]=useState('');
   const [seriesId,setSeriesId]=useState(String(match.seriesId||'')),[candidates,setCandidates]=useState({loading:true,series:[],error:''});
+  const [manual,setManual]=useState(match.resultSource==='manual');
   const panel=useRef(null),recorded=Boolean(detail.seriesId),linked=recorded||Boolean(seriesId);
   useEffect(()=>{panel.current?.querySelector('input:not([disabled]),select:not([disabled]),button')?.focus();},[]);
   useEffect(()=>{
@@ -27,9 +29,10 @@ function MatchEditor({match,detail={},label,published,onApply,onClose}) {
     return()=>controller.abort();
   },[recorded,published,match.id,match.team1Id,match.team2Id,bestOf]);
   function apply(event) {
-    event.preventDefault();const changes={bestOf:Number(bestOf)};
-    if(!recorded)Object.assign(changes,{seriesId:Number(seriesId)||null,team1Score:Number(a),team2Score:Number(b),resultSource:seriesId?'recorded':'manual'});
-    if(!recorded)changes.seriesStatus=seriesId?candidates.series.find(item=>String(item.seriesId)===seriesId)?.status||'in_progress':undefined;
+    event.preventDefault();const changes={bestOf:Number(bestOf),seriesId:Number(detail.seriesId||seriesId)||null,
+      team1Score:Number(a),team2Score:Number(b),resultSource:manual||!linked?'manual':'recorded'};
+    changes.seriesStatus=changes.resultSource==='manual'?undefined:recorded?detail.seriesStatus:
+      candidates.series.find(item=>String(item.seriesId)===seriesId)?.status||'in_progress';
     if(![3,5].includes(changes.bestOf))return setError('Choose the grand-final format.');
     const result=playoffResult({...match,...changes});if(!result.valid)return setError(`Enter a valid BO${changes.bestOf} score.`);
     const problem=onApply(match.id,changes);if(problem)setError(problem);
@@ -41,22 +44,22 @@ function MatchEditor({match,detail={},label,published,onApply,onClose}) {
         <option value="">Choose format</option><option value="3">BO3</option><option value="5">BO5</option></select>:<strong>BO3 · First to 2 wins</strong>}</label>
       {!recorded&&<>
         <label>Recorded series<select value={seriesId} disabled={!published||!match.team1Id||!match.team2Id||!bestOf||candidates.loading} onChange={event=>{
-          const id=event.target.value,chosen=candidates.series.find(item=>String(item.seriesId)===id);setSeriesId(id);setError('');
+          const id=event.target.value,chosen=candidates.series.find(item=>String(item.seriesId)===id);setSeriesId(id);setManual(false);setError('');
           setA(String(chosen?.team1Score??match.team1Score??0));setB(String(chosen?.team2Score??match.team2Score??0));
         }}>
           <option value="">{candidates.loading&&published?'Loading series…':'Enter scores manually'}</option>
           {candidates.series.map(item=><option key={item.seriesId} value={item.seriesId}>#{item.seriesId} · {item.date} · {item.team1Score}–{item.team2Score}{item.correctsStage?' · Correct playoff stage':''}</option>)}
         </select></label>
         {!published?<p>Save the bracket to attach a recorded series.</p>:!match.team1Id||!match.team2Id?<p>Both teams must be known before attaching a series.</p>:candidates.error?<p role="alert" className="playoff-error">{candidates.error}</p>:!candidates.loading&&!candidates.series.length&&<p>No matching playoff series available.</p>}
-        {seriesId&&<p>The recorded games supply the score when you save the bracket.</p>}
       </>}
       <div className="playoff-edit-scores">{[[1,a,setA],[2,b,setB]].map(([slot,value,setValue])=><label key={slot}><span title={match[`team${slot}Name`]||'Awaiting team'}>{match[`team${slot}Name`]||'Awaiting team'}</span>
-        <input aria-label={`Team ${slot} score`} type="number" min="0" max={bestOf==='5'?3:2} step="1" required value={value} disabled={linked||!match.team1Id||!match.team2Id} onChange={event=>setValue(event.target.value)}/></label>)}</div>
-      {linked?<p>Scores come from the recorded series. Correct its games in the match editor when needed.</p>:<p>A score lead stays in progress. Teams advance after 2 wins in BO3 or 3 wins in BO5.</p>}
+        <input aria-label={`Team ${slot} score`} type="number" min="0" max={bestOf==='5'?3:2} step="1" required value={value} disabled={!match.team1Id||!match.team2Id} onChange={event=>{setValue(event.target.value);setManual(true);}}/></label>)}</div>
+      {linked&&<p>You can edit these scores while keeping the series attached. Manual scores stay in place when recorded results update.</p>}
+      <p>A score lead stays in progress. Teams advance after 2 wins in BO3 or 3 wins in BO5.</p>
       {detail.kickoff&&<p>Scheduled: {new Date(detail.kickoff).toLocaleString('en-US',{timeZone:'America/New_York'})} NY. Edit scheduling under League → Match.</p>}
       {(detail.seriesId||seriesId)&&<Link to={`/series/${detail.seriesId||seriesId}`}>View recorded series</Link>}
       {error&&<p role="alert" className="playoff-error">{error}</p>}
-      <button type="submit" className="ui-button-primary" disabled={recorded&&Boolean(detail.bestOf)}>Apply changes</button>
+      <button type="submit" className="ui-button-primary">Apply changes</button>
     </form>
   </aside>;
 }
@@ -92,8 +95,9 @@ export default function PlayoffBracketEditor() {
   const seedingLocked=started||Boolean(data?.challenge);
   const selected=matches.find(match=>match.id===selectedId);
   const draftDetails={...data?.matchDetails};
-  for(const match of matches)if(match.seriesId&&Number(match.seriesId)!==Number(data?.matchDetails?.[match.id]?.seriesId))
-    draftDetails[match.id]={...draftDetails[match.id],seriesId:match.seriesId,team1Score:match.team1Score,team2Score:match.team2Score,bestOf:match.bestOf};
+  for(const match of matches)if(match.resultSource==='manual'||match.seriesId&&Number(match.seriesId)!==Number(data?.matchDetails?.[match.id]?.seriesId))
+    draftDetails[match.id]={...draftDetails[match.id],seriesId:match.seriesId||draftDetails[match.id]?.seriesId,
+      team1Score:match.team1Score,team2Score:match.team2Score,bestOf:match.bestOf,seriesStatus:match.seriesStatus};
   function apply(matchId,changes) {
     const next=structuredClone(bracket),match=playoffMatches(next).find(item=>item.id===matchId);Object.assign(match,changes);
     const resolved=resolvePlayoffProgression(next);if(resolved.errors.length)return resolved.errors[0];
