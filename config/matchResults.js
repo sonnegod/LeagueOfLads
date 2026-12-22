@@ -36,6 +36,13 @@ export function observeLeagueMatches(db,leagueId,matches,now=new Date()) {
       const lock=db.prepare('UPDATE PlayoffChallenges SET LockedAtUtc=? WHERE LeagueId=? AND LockedAtUtc IS NULL')
         .run(now.toISOString(),leagueId);
       if(lock.changes)resultsChanged(db);
+      if(hasTable(db,'PlayoffChallengeCorrections')) {
+        const closed=db.prepare(`UPDATE PlayoffChallengeCorrections SET ClosedAtUtc=? WHERE LeagueId=? AND ClosedAtUtc IS NULL
+          AND EXISTS(SELECT 1 FROM SeriesLifecycle l JOIN SeriesInfo s USING(SeriesId)
+            WHERE s.LeagueId=? AND s.Stage='p' AND l.BracketMatchId IN ('lb-r4-m1','lb-r4-m2'))`)
+          .run(now.toISOString(),leagueId,leagueId);
+        if(closed.changes)resultsChanged(db);
+      }
     }
     for(const row of db.prepare("SELECT * FROM TrackedLeagueMatches WHERE LeagueId=? AND ResultStatus='live'").all(leagueId)) {
       if(seen.has(row.MatchId))continue;

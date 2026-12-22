@@ -2,16 +2,21 @@ import {challengeResults,challengeScore,projectChallengePicks,snapshotChallengeB
 import {playoffHasResult,playoffMatches,playoffSources} from '../shared/playoffBracket.js';
 import {hasTable,resultsChanged} from './matchResultsSchema.js';
 import {readPlayoffBracket} from './playoffBracketAdmin.js';
+import {crossoverMatches,crossoverStarted} from './playoffCrossover.js';
 
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
-const fields='LeagueId,PublishedAtUtc,LockedAtUtc,BracketJson';
-const find=(db,id)=>db.prepare(`SELECT ${fields} FROM PlayoffChallenges WHERE LeagueId=?`).get(id);
+const find=(db,id)=>db.prepare(`SELECT c.*, (r.LeagueId IS NOT NULL AND r.ClosedAtUtc IS NULL) CrossoverOpen
+  FROM PlayoffChallenges c LEFT JOIN PlayoffChallengeCorrections r USING(LeagueId) WHERE c.LeagueId=?`).get(id);
 const publicEntry=row=>row?{id:row.EntryId,name:row.PlayerName,picks:JSON.parse(row.PicksJson),revision:row.Revision}:null;
 
 export function ensureBracketChallengeSchema(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS PlayoffChallenges (
     LeagueId INTEGER PRIMARY KEY, BracketJson TEXT NOT NULL,
     PublishedAtUtc TEXT NOT NULL, LockedAtUtc TEXT
+  );
+  CREATE TABLE IF NOT EXISTS PlayoffChallengeCorrections (
+    LeagueId INTEGER PRIMARY KEY REFERENCES PlayoffChallenges(LeagueId),
+    OriginalBracketJson TEXT NOT NULL, OriginalEntriesJson TEXT NOT NULL, ClosedAtUtc TEXT
   );
   CREATE TABLE IF NOT EXISTS PlayoffChallengeEntries (
     EntryId INTEGER PRIMARY KEY, LeagueId INTEGER NOT NULL REFERENCES PlayoffChallenges(LeagueId),
@@ -37,11 +42,21 @@ function playoffsStarted(db,id,official) {
     WHERE s.ExternalLeagueId=? AND e.Stage='playoff' AND (e.StartedAtUtc IS NOT NULL OR e.Status IN ('started','completed')) LIMIT 1`).get(id);
 }
 
-function currentChallenge(db,id,now,official) {
-  const row=find(db,id);
+function currentChallenge(db,id,now,official,row=find(db,id)) {
+  if(row?.CrossoverOpen) {
+    if(!crossoverStarted(db,id,official||readPlayoffBracket(db,id)))return row;
+    closeCorrection(db,id,now);
+    return find(db,id);
+  }
   if(!row||row.LockedAtUtc||!playoffsStarted(db,id,official||readPlayoffBracket(db,id)))return row;
   lockEntries(db,id,now);
   return find(db,id);
+}
+
+function closeCorrection(db,id,now) {
+  const changed=db.prepare('UPDATE PlayoffChallengeCorrections SET ClosedAtUtc=? WHERE LeagueId=? AND ClosedAtUtc IS NULL')
+    .run(now,id).changes;
+  if(changed&&hasTable(db,'MatchResultsState'))resultsChanged(db);
 }
 
 function lockEntries(db,id,now) {
@@ -51,7 +66,8 @@ function lockEntries(db,id,now) {
 }
 
 function metadata(row) {
-  return row?{publishedAt:row.PublishedAtUtc,lockedAt:row.LockedAtUtc}:null;
+  return row?{publishedAt:row.PublishedAtUtc,lockedAt:row.LockedAtUtc,
+    ...(row.CrossoverOpen?{editableMatchIds:crossoverMatches}:{})}:null;
 }
 
 export function bracketChallengeStatus(db,id,official) {
@@ -85,6 +101,10 @@ export function closeBracketChallenge(db,id,audit,clock=()=>new Date()) {
     const now=clock().toISOString();
     const existing=currentChallenge(db,id,now);
     if(!existing)fail('Open the challenge before closing entries.',409);
+    if(existing.CrossoverOpen) {
+      closeCorrection(db,id,now);
+      return {challenge:metadata(find(db,id)),closed:true};
+    }
     if(existing.LockedAtUtc)return {challenge:metadata(existing),closed:false};
     lockEntries(db,id,now);
     return {challenge:metadata(find(db,id)),closed:true};
@@ -95,8 +115,10 @@ export function closeBracketChallenge(db,id,audit,clock=()=>new Date()) {
 
 export function readBracketChallenge(db,id,playerId,entryId=null,now=new Date()) {
   if(!id)return {challenge:null};
-  const row=currentChallenge(db,id,now.toISOString());
-  if(!row)return {challenge:null};
+  const existing=find(db,id);
+  if(!existing)return {challenge:null};
+  const official=readPlayoffBracket(db,id);
+  const row=currentChallenge(db,id,now.toISOString(),official,existing);
   const own=playerId?publicEntry(db.prepare('SELECT * FROM PlayoffChallengeEntries WHERE LeagueId=? AND PlayerId=?').get(id,playerId)):null;
   const entryCount=db.prepare('SELECT COUNT(*) AS count FROM PlayoffChallengeEntries WHERE LeagueId=?').get(id).count;
   const data={challenge:metadata(row),bracket:JSON.parse(row.BracketJson),own,entryCount};
@@ -104,7 +126,6 @@ export function readBracketChallenge(db,id,playerId,entryId=null,now=new Date())
     if(entryId!=null)fail('Entries are private until the challenge locks.',403);
     return data;
   }
-  const official=readPlayoffBracket(db,id);
   const results=challengeResults(official.playoffBracket,official.matchDetails);
   if(entryId!=null) {
     const entry=publicEntry(db.prepare('SELECT * FROM PlayoffChallengeEntries WHERE LeagueId=? AND EntryId=?').get(id,entryId));
@@ -126,9 +147,17 @@ export function saveBracketChallengeEntry(db,id,playerId,fallbackName,{picks,rev
   const result=db.transaction(()=>{
     const row=currentChallenge(db,id,clock().toISOString());
     if(!row)return {error:'The challenge has not opened.'};
-    if(row.LockedAtUtc)return {error:'Entries are locked.'};
+    if(row.LockedAtUtc&&!row.CrossoverOpen)return {error:'Entries are locked.'};
     const select=db.prepare('SELECT * FROM PlayoffChallengeEntries WHERE LeagueId=? AND PlayerId=?');
     const before=select.get(id,playerId);
+    if(row.CrossoverOpen) {
+      if(!before)return {error:'Only existing entrants may update crossover picks.'};
+      const saved=JSON.parse(before.PicksJson);
+      for(const key of new Set([...Object.keys(saved),...Object.keys(picks)])) {
+        if(!crossoverMatches.includes(key)&&saved[key]!==picks[key])
+          return {error:'Only LB11 through LB14 and the grand final can be changed.'};
+      }
+    }
     if(revision!==(before?.Revision??0))return {error:'Your saved entry changed. Reload it before trying again.'};
     const normalized=projectChallengePicks(JSON.parse(row.BracketJson),picks).picks;
     if(Object.keys(normalized).length!==Object.keys(picks).length)fail('Choose a team that reaches each selected series in your bracket.');

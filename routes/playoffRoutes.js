@@ -2,11 +2,13 @@ import express from 'express';
 import {readPlayoffBracket,savePlayoffBracket,playoffSeriesCandidates} from '../config/playoffBracketAdmin.js';
 import {bracketChallengeStatus,closeBracketChallenge,ensureBracketChallengeSchema,publishBracketChallenge,readBracketChallenge,saveBracketChallengeEntry} from '../config/bracketChallengeStore.js';
 import {requestAccountId} from './utility/requestAccountId.js';
+import {correctSeason22Crossover} from '../config/playoffCrossover.js';
 
 // Admin paths are mounted after the existing checkAdmin middleware.
 export function createPlayoffRouter({db,activeLeague,publicLeague=activeLeague,audit=()=>{}}) {
   const router=express.Router();
   ensureBracketChallengeSchema(db);
+  correctSeason22Crossover(db,audit);
   const endpoint=run=>(req,res)=>{try{return run(req,res);}catch(error){
     if(error.status)return res.status(error.status).json({error:error.message});
     console.error('Playoff request failed:',error.code||error.name);return res.status(500).json({error:'Unable to update or load the playoff bracket.'});

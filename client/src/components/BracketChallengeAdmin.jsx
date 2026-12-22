@@ -4,8 +4,10 @@ import './BracketChallenge.css';
 export default function BracketChallengeAdmin({data,started,disabled,onChange}) {
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const challenge=data.challenge;
+  const correctionsOpen=Boolean(challenge?.editableMatchIds?.length);
   async function update(close) {
-    if(close&&!window.confirm('Close entries now? Saved picks will become public and players can no longer edit them.'))return;
+    if(close&&!window.confirm(correctionsOpen?'Close crossover edits now? Entrants will no longer be able to revise their picks.'
+      :'Close entries now? Saved picks will become public and players can no longer edit them.'))return;
     setBusy(true);setError('');
     try {
       const path=close?'/api/admin/playoffChallenge/close':'/api/admin/playoffChallenge';
@@ -25,10 +27,11 @@ export default function BracketChallengeAdmin({data,started,disabled,onChange}) 
   }).format(new Date(challenge.lockedAt));
   return <section className="challenge-admin">
     <h3>Bracket Challenge</h3>
-    {challenge?<p role="status">{lockedTime?`Entries closed ${lockedTime}.`:'Entries are open until the first playoff game starts or you close them.'}</p>
+    {challenge?<p role="status">{correctionsOpen?'Only LB11–LB14 and the grand final are open for existing entrants. Edits close when LB11 or LB12 starts.'
+      :lockedTime?`Entries closed ${lockedTime}.`:'Entries are open until the first playoff game starts or you close them.'}</p>
       :<p>{started?'Playoff play has begun.':'Opening entries fixes the starting matchups.'}</p>}
-    {challenge&&!lockedTime&&<button type="button" className="challenge-admin-action" disabled={busy} onClick={()=>update(true)}>
-      {busy?'Closing…':'Close entries'}
+    {challenge&&(!lockedTime||correctionsOpen)&&<button type="button" className="challenge-admin-action" disabled={busy} onClick={()=>update(true)}>
+      {busy?'Closing…':correctionsOpen?'Close crossover edits':'Close entries'}
     </button>}
     {!challenge&&!started&&<button type="button" className="ui-button-primary challenge-admin-action" disabled={busy||disabled} onClick={()=>update(false)}>
       {busy?'Opening…':'Open Bracket Challenge'}

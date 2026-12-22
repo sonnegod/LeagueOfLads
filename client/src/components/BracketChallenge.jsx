@@ -74,6 +74,8 @@ function Challenge({leagueId,user,resultsRevision,roundDueDates}) {
   const entryPanel=useRef(null);
   const path=`/api/playoffChallenge/${leagueId}`;
   const locked=Boolean(data?.challenge?.lockedAt);
+  const editableIds=data?.challenge?.editableMatchIds;
+  const correctionsOpen=Boolean(editableIds?.length);
   useEffect(()=>{
     const controller=new AbortController();
     let pending=false;
@@ -91,9 +93,9 @@ function Challenge({leagueId,user,resultsRevision,roundDueDates}) {
       } finally {pending=false;}
     }
     refresh();
-    const timer=locked?null:window.setInterval(refresh,15000);
+    const timer=locked&&!correctionsOpen?null:window.setInterval(refresh,15000);
     return()=>{controller.abort();window.clearInterval(timer);};
-  },[path,resultsRevision,locked]);
+  },[path,resultsRevision,locked,correctionsOpen]);
   useEffect(()=>{
     if(!entry)return;
     entryPanel.current?.focus({preventScroll:true});
@@ -104,7 +106,7 @@ function Challenge({leagueId,user,resultsRevision,roundDueDates}) {
   const signedIn=Boolean(user);
   const hasBracket=!locked||Boolean(data.own);
   const standings=view==='standings'||!hasBracket;
-  const editable=signedIn&&!locked&&!standings;
+  const editable=signedIn&&!standings&&(!locked||(correctionsOpen&&Boolean(data.own)));
   const viewing=standings?entry:data.own;
   const score=data.standings?.find(row=>row.id===viewing?.id);
   const revision=draft?.revision??data.own?.revision??0;
@@ -114,6 +116,7 @@ function Challenge({leagueId,user,resultsRevision,roundDueDates}) {
   const predictions=Object.fromEntries(matches.map(match=>[match.id,match]));
   const champion=predictions[bracket.grandFinals[0].id]?.winner;
   const count=Object.keys(picks).length;
+  const missing=editableIds?.filter(id=>!picks[id]).length;
   function pick(matchId,teamId) {
     if(picks[matchId]===teamId)return;
     const changed=projectChallengePicks(data.bracket,{...picks,[matchId]:teamId});
@@ -157,17 +160,22 @@ function Challenge({leagueId,user,resultsRevision,roundDueDates}) {
       <header className="challenge-toolbar">
         <div>
           {!hasBracket&&<h3>Standings</h3>}
-          <p>{locked?<time dateTime={data.challenge.lockedAt}>Locked {easternDeadline(data.challenge.lockedAt)}</time>
+          <p>{correctionsOpen?'The semifinal drops switched sides. Existing entrants can revise LB11–LB14 and the grand final until LB11 or LB12 starts or an admin closes edits.'
+            :locked?<time dateTime={data.challenge.lockedAt}>Locked {easternDeadline(data.challenge.lockedAt)}</time>
             :'Entries close when the first playoff game starts or an admin closes them.'}</p>
           <p>1 point per correct series winner · 3 for the grand final{locked?` · ${data.entryCount} entries`:''}</p>
         </div>
         {editable&&<div className="challenge-save">
-          <span aria-live="polite">{count} / {matches.length} picks</span>
+          <span aria-live="polite">{correctionsOpen?`${editableIds.length-missing} / ${editableIds.length} reopened picks`:`${count} / ${matches.length} picks`}</span>
           <button type="button" className="ui-button-primary" disabled={busy||!draft||!count} onClick={save}>{busy?'Saving…':'Save bracket'}</button>
         </div>}
+        {!signedIn&&correctionsOpen&&<a className="ui-button-primary" href="/api/auth/steam">Sign in to revise your picks</a>}
         {!locked&&!signedIn&&!standings&&<a className="ui-button-primary" href="/api/auth/steam">Sign in with Steam to enter</a>}
       </header>
-      {editable&&<p className="challenge-note" role="status">{notice||'Click a team to advance it. Save your picks to finish later. Picks stay private until entries lock.'}</p>}
+      {editable&&<p className="challenge-note" role="status">{notice||(correctionsOpen
+        ?'Review lower rounds 4–6 and the grand final. Earlier picks are locked. Saved changes are public.'
+        :'Click a team to advance it. Save your picks to finish later. Picks stay private until entries lock.')}</p>}
+      {locked&&!correctionsOpen&&draft&&!standings&&<p role="status" className="challenge-note">Edits closed. Your last saved picks are shown.</p>}
       {(error||loadError)&&<p role="alert" className="playoff-error">{error||loadError}</p>}
       {standings&&!entry?<section className="challenge-standings" aria-label="Standings">
         {!locked?<p className="challenge-note">Standings and player brackets will be available when entries lock.</p>
@@ -186,7 +194,7 @@ function Challenge({leagueId,user,resultsRevision,roundDueDates}) {
         <PlayoffBracketBoard bracket={bracket} predictions={predictions} roundDueDates={roundDueDates} teamSearch={teamSearch}
           summary={champion&&<span>Champion pick · <strong>{champion.name}</strong></span>}
           renderPrediction={(match,label)=><PredictedSeries bracket={bracket} match={match} label={label}
-            onPick={editable?pick:null} busy={busy} actual={data.results?.[match.id]}/>}/>
+            onPick={editable&&(!locked||editableIds?.includes(match.id))?pick:null} busy={busy} actual={data.results?.[match.id]}/>}/>
       </section>}
     </div>
   </>;
