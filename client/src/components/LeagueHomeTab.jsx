@@ -37,8 +37,6 @@ export default function LeagueHomeTab({
         <MetricCard label="Heroes Picked" value={heroes.length} />
       </div>
 
-      <p style={subtleTextStyle}>Player spotlights require at least two games for that team, plus 75% of its first eight games or more than half afterward.</p>
-
       <div style={featureGridStyle}>
         <FeatureCard title="Table Boss">
           {topTeams.length > 0 ? (

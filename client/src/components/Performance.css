@@ -5,7 +5,12 @@
 .performance-coverage { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--muted-text); font-size: .85rem; margin: 0; }
 .performance-coverage strong { color: #bfdbfe; }
 .performance-panel { min-width: 0; padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
-.performance-panel > h2 { margin: 0 0 16px; color: #dbeafe; font-size: 1.1rem; font-weight: 700; }
+.performance-panel > h2, .performance-panel-heading { margin: 0 0 16px; }
+.performance-panel > h2, .performance-panel-heading > h2 { color: #dbeafe; font-size: 1.1rem; font-weight: 700; }
+.performance-panel-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.performance-panel-heading > h2, .expanded-performance .performance-panel-heading .performance-controls { margin: 0; }
+.performance-panel-heading .performance-controls { min-width: 0; }
+.performance-panel-heading input { width: 100%; min-width: 0; box-sizing: border-box; }
 .performance-comparison-count { display: inline-block; margin-left: 8px; font-size: .85rem; font-weight: 400; color: var(--muted-text); }
 .performance-message, .performance-note { color: var(--muted-text); font-size: .85rem; line-height: 1.6; }
 .performance-message { padding: 12px 0; margin: 0; }

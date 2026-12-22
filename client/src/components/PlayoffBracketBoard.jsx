@@ -66,7 +66,7 @@ function MatchCard({match,bracket,detail={},labels,onSelect,selected,related,dim
   </article>;
 }
 
-function RoundStrip({kind,roundCount,swipeable,children}) {
+function RoundStrip({kind,roundCount,swipeable,searchField,progress,children}) {
   const scrollRef=useRef(null);
   const [roundIndex,setRoundIndex]=useState(0);
   const name=kind==='upper'?'Upper':'Lower';
@@ -115,6 +115,7 @@ function RoundStrip({kind,roundCount,swipeable,children}) {
   return <section className="playoff-branch">
     <div className="playoff-branch-heading">
       <h3><span className={`playoff-branch-dot ${kind}`}/>{name} bracket</h3>
+      {searchField}
       {swipeable&&roundCount>1&&<div className="playoff-round-nav" role="group" aria-label={`${name} bracket round navigation`}>
         <button type="button" aria-label={`Previous ${kind} bracket round`} disabled={roundIndex===0} onClick={()=>moveRound(roundIndex-1)}>
           <ChevronLeft size={18} aria-hidden="true"/>
@@ -124,6 +125,7 @@ function RoundStrip({kind,roundCount,swipeable,children}) {
           <ChevronRight size={18} aria-hidden="true"/>
         </button>
       </div>}
+      {progress&&<div className="playoff-branch-progress">{progress}</div>}
     </div>
     <div className={`playoff-rounds-scroll playoff-${kind}`} role="region" ref={scrollRef} tabIndex={0} aria-label={`${name} bracket rounds`}>
       <div className="playoff-rounds">{children}</div>
@@ -131,15 +133,20 @@ function RoundStrip({kind,roundCount,swipeable,children}) {
   </section>;
 }
 
-export default function PlayoffBracketBoard({bracket,matchDetails={},onSelect,selectedId,predictions,renderPrediction,summary,
+export function PlayoffTeamSearch({value,onChange}) {
+  return <label className="playoff-search"><span className="sr-only">Find a team in the bracket</span>
+    <input type="search" placeholder="Find a team" value={value} onChange={event=>onChange(event.target.value)}/>
+  </label>;
+}
+
+export default function PlayoffBracketBoard({bracket,matchDetails={},onSelect,selectedId,predictions,renderPrediction,summary,teamSearch,
   roundDueDates=bracket.roundDueDates,onDueDateChange,swipeable=true}) {
   const [search,setSearch]=useState(''),[hovered,setHovered]=useState(null);
   const matches=playoffMatches(bracket),labels=playoffLabels(bracket),focus=selectedId||hovered;
   const focused=matches.find(match=>match.id===focus);
   const related=new Set(focus?[focus,focused?.winnerTo,focused?.loserTo,...matches.filter(match=>match.winnerTo===focus||match.loserTo===focus).map(match=>match.id)]:[]);
-  const needle=search.trim().toLocaleLowerCase();
-  const complete=predictions?null:matches.filter(match=>playoffResult({...match,...matchDetails[match.id]}).complete).length;
-  const upperCount=(bracket.upperBracket[0]?.matches.length||0)*2,lowerCount=(bracket.lowerBracket[0]?.matches.length||0)*2;
+  const needle=(teamSearch??search).trim().toLocaleLowerCase();
+  const searchField=teamSearch==null&&<PlayoffTeamSearch value={search} onChange={setSearch}/>;
   function card(match) {
     const prediction=predictions?.[match.id];
     const names=prediction?prediction.teams.map(team=>team?.name):[match.team1Name,match.team2Name];
@@ -153,10 +160,20 @@ export default function PlayoffBracketBoard({bracket,matchDetails={},onSelect,se
     return <RoundHeader title={title} context={context} summary={summary} dueDate={roundDueDates?.[key]}
       onDueDateChange={onDueDateChange?date=>onDueDateChange(key,date):undefined}/>;
   }
+  function progress(items,kind) {
+    if(predictions)return kind==='upper'?summary:null;
+    const series=items.flatMap(round=>round.matches);
+    if(kind==='upper')series.push(...bracket.grandFinals);
+    const complete=series.filter(match=>playoffResult({...match,...matchDetails[match.id]}).complete).length;
+    return <span title={kind==='upper'?'Includes the grand final':undefined}>
+      <span className="playoff-series-count">{complete} / {series.length}</span> <span className="playoff-series-label">series </span>complete
+    </span>;
+  }
   function rounds(items,kind) {
     const max=Math.max(1,...items.map(round=>round.matches.length));
     const name=kind==='upper'?'Upper':'Lower';
-    return <RoundStrip kind={kind} roundCount={items.length+(kind==='upper'?1:0)} swipeable={swipeable}>
+    return <RoundStrip kind={kind} roundCount={items.length+(kind==='upper'?1:0)} swipeable={swipeable}
+      searchField={kind==='upper'?searchField:null} progress={progress(items,kind)}>
         {items.map((round,index)=><section className="playoff-round" key={round.round}>
           {header(`${kind}:${round.round}`,index===items.length-1?`${name} final`:`Round ${round.round}`,
             `${name.toLowerCase()} bracket round ${round.round}`,`${round.matches.length} series`)}
@@ -171,13 +188,6 @@ export default function PlayoffBracketBoard({bracket,matchDetails={},onSelect,se
     </RoundStrip>;
   }
   return <div className={`playoff-board${swipeable?' is-swipeable':''}`}>
-    <div className="playoff-board-summary">
-      <span><strong>{upperCount}</strong> upper · <strong>{lowerCount}</strong> lower</span>
-      {predictions?summary:<span>{complete} / {matches.length} series complete</span>}
-      <label className="playoff-search"><span className="sr-only">Find a team in the bracket</span>
-        <input type="search" placeholder="Find a team" value={search} onChange={event=>setSearch(event.target.value)}/>
-      </label>
-    </div>
     {rounds(bracket.upperBracket,'upper')}
     {rounds(bracket.lowerBracket,'lower')}
   </div>;

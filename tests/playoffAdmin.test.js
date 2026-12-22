@@ -128,6 +128,26 @@ test('seed suggestions fill both qualified pools once and paths have unique read
   }finally{f.close();}
 });
 
+test('upper semifinal losers cross over to avoid a rematch with their first-round opponents',()=>{
+  const f=fixture(8);try {
+    const opening=f.bracket.upperBracket[0].matches;
+    for(const match of [...opening,...f.bracket.lowerBracket[0].matches])match.team1Score=2;
+    let bracket=f.save(f.bracket).playoffBracket;
+    for(const match of [...bracket.upperBracket[1].matches,...bracket.lowerBracket[1].matches])match.team2Score=2;
+    bracket=f.save(bracket).playoffBracket;
+    for(const match of bracket.lowerBracket[2].matches)match.team1Score=2;
+    bracket=f.save(bracket).playoffBracket;
+
+    const drops=bracket.lowerBracket[3].matches;
+    assert.deepEqual(drops.map(match=>[match.team1Id,match.team2Id]),[
+      [opening[0].team2Id,opening[2].team1Id],
+      [opening[2].team2Id,opening[0].team1Id],
+    ]);
+    assert.equal(playoffSlotLabel(bracket,drops[0].id,2),'Loser of UB6');
+    assert.equal(playoffSlotLabel(bracket,drops[1].id,2),'Loser of UB5');
+  }finally{f.close();}
+});
+
 test('the current eight-upper, eight-lower format publishes all sixteen entrants and preserves its paths',()=>{
   const f=fixture(8);try {
     const saved=f.save(f.bracket),bracket=saved.playoffBracket;

@@ -18,6 +18,10 @@ export default function LeaguePerformance({ leagueId }) {
   const term = search.trim().toLowerCase();
   const filteredPlayers = (report.data?.players || []).filter(p => p.games >= minimum && `${p.name} ${p.teamName}`.toLowerCase().includes(term));
   const eligiblePlayers = new Set(filteredPlayers.map(p => p.playerId)).size;
+  const comparisonControls = <div className="performance-controls">
+    <label>Search<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder={section === 'teams' ? 'Team name' : 'Player or team name'} /></label>
+    <label>Minimum games<select value={minimum} onChange={e => setMinimum(Number(e.target.value))}>{[1, 5, 10, 20].map(n => <option key={n} value={n}>{n} games</option>)}</select></label>
+  </div>;
   return <div className="performance-report expanded-performance">
     <PerformanceFilters filters={filters} onChange={value => { setFilters(value); setMinute(10); }} patches={report.data?.options.patches} showSeason={false} />
     <ReportState report={report}>{data => <>
@@ -32,11 +36,7 @@ export default function LeaguePerformance({ leagueId }) {
       </MetricGrid></Panel>
       <CategoryTabs value={section} onChange={value => { setSection(value); setSearch(''); }} options={[
         ['teams', 'Teams'], ['players', 'Players'], ['heroes', 'Hero trends'], ['games', 'Notable games']]} />
-      {(section === 'players' || section === 'teams') && <div className="performance-controls">
-        <label>Search<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder={section === 'teams' ? 'Team name' : 'Player or team name'} /></label>
-        <label>Minimum games<select value={minimum} onChange={e => setMinimum(Number(e.target.value))}>{[1, 5, 10, 20].map(n => <option key={n} value={n}>{n} games</option>)}</select></label>
-      </div>}
-      {section === 'teams' && <Panel title="Team comparison">
+      {section === 'teams' && <Panel title="Team comparison" controls={comparisonControls}>
         <CategoryTabs value={category} onChange={setCategory} options={[
           ['economy', 'Economy'], ['conversion', 'Converting the game'], ['objectives', 'Objectives'], ['support', 'Contributions']]} />
         {['economy', 'conversion'].includes(category) && <div className="performance-controls"><label>Checkpoint<select value={minute} onChange={e => setMinute(Number(e.target.value))}>
@@ -50,7 +50,7 @@ export default function LeaguePerformance({ leagueId }) {
         ].map(c => c.key.startsWith('ahead') || c.key.startsWith('behind') ? { ...c, render: row => <PerformanceValue metric={row[c.key]} percentile={row.percentiles?.[c.key]} percent /> } : c)} />
         <p className="performance-note">These comparisons use enriched games. Ahead/behind refers to gold advantage; tied gold and unknown results are excluded. Checkpoints only count games reaching that time. Earlier objective timing receives a higher percentile.</p>
       </Panel>}
-      {section === 'players' && <Panel title={<>Player comparison <small className="performance-comparison-count">{eligiblePlayers} eligible {eligiblePlayers === 1 ? 'player' : 'players'}</small></>}>
+      {section === 'players' && <Panel controls={comparisonControls} title={<>Player comparison <small className="performance-comparison-count">{eligiblePlayers} eligible {eligiblePlayers === 1 ? 'player' : 'players'}</small></>}>
         <CategoryTabs value={playerCategory} onChange={setPlayerCategory} options={[
           ['farming', 'Farming'], ['combat', 'Combat'], ['support', 'Support']]} />
         <PagedPerformanceTable key={`players:${playerCategory}`} rows={filteredPlayers} columns={[

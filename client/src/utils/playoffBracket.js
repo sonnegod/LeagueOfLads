@@ -68,7 +68,7 @@ export const normalizeEqualSizePlayoffBracket = (bracket) => {
 
   normalized.upperBracket.forEach((round) => {
     round.matches.forEach((match) => {
-      match.loserTo = `lb-r${round.round * 2}-m${match.matchNum}`;
+      match.loserTo = correctedTemplate.upperBracket[round.round - 1].matches[match.matchNum - 1].loserTo;
     });
   });
 

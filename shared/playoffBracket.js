@@ -94,9 +94,12 @@ export const generatePlayoffBracket = (teams) => {
 
   for (let round = 1; round <= ubRounds; round++) {
     const matchCount = ubCount / Math.pow(2, round);
+    const dropRound = firstDropRound + ((round - 1) * 2);
     const matches = [];
 
     for (let matchNum = 1; matchNum <= matchCount; matchNum++) {
+      // Alternate sides so the previous round's opponent is on the other lower-bracket path.
+      const dropMatch = round % 2 === 0 ? matchCount + 1 - matchNum : matchNum;
       matches.push({
         id: `ub-r${round}-m${matchNum}`,
         bracket: 'upper',
@@ -106,7 +109,7 @@ export const generatePlayoffBracket = (teams) => {
         team1Name: null,
         team2Id: null,
         team2Name: null,
-        loserTo: `lb-r${firstDropRound + ((round - 1) * 2)}-m${matchNum}`,
+        loserTo: `lb-r${dropRound}-m${dropMatch}`,
         winnerTo: round < ubRounds
           ? `ub-r${round + 1}-m${Math.ceil(matchNum / 2)}`
           : 'gf-m1',

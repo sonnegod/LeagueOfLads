@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {playoffSlotLabel} from '../../../shared/playoffBracket.js';
 import {projectChallengePicks} from '../../../shared/bracketChallenge.js';
 import {useAuth} from '../context/AuthContext';
-import PlayoffBracketBoard from './PlayoffBracketBoard';
+import PlayoffBracketBoard,{PlayoffTeamSearch} from './PlayoffBracketBoard';
 import './BracketChallenge.css';
 
 const easternDeadline=value=>new Intl.DateTimeFormat('en-US',{
@@ -68,6 +68,7 @@ function PredictedSeries({bracket,match,label,actual,onPick,busy}) {
 function Challenge({leagueId,user,resultsRevision,roundDueDates}) {
   const [data,setData]=useState(null),[draft,setDraft]=useState(null),[entry,setEntry]=useState(null);
   const [view,setView]=useState('mine');
+  const [teamSearch,setTeamSearch]=useState('');
   const [busy,setBusy]=useState(false);
   const [loadError,setLoadError]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const entryPanel=useRef(null);
@@ -151,6 +152,7 @@ function Challenge({leagueId,user,resultsRevision,roundDueDates}) {
       <button type="button" className="ui-tab" aria-pressed={standings} disabled={busy}
         onClick={()=>switchView('standings')}>Standings</button>
     </div>}
+    {(!standings||entry)&&<PlayoffTeamSearch value={teamSearch} onChange={setTeamSearch}/>}
     <div className="bracket-challenge">
       <header className="challenge-toolbar">
         <div>
@@ -181,7 +183,7 @@ function Challenge({leagueId,user,resultsRevision,roundDueDates}) {
           <h3>{viewing.name}{score&&` · Rank ${score.rank} · ${score.points} ${score.points===1?'point':'points'}`}</h3>
           {standings&&<button type="button" onClick={()=>switchView('standings')}>Back to standings</button>}
         </div>}
-        <PlayoffBracketBoard bracket={bracket} predictions={predictions} roundDueDates={roundDueDates}
+        <PlayoffBracketBoard bracket={bracket} predictions={predictions} roundDueDates={roundDueDates} teamSearch={teamSearch}
           summary={champion&&<span>Champion pick · <strong>{champion.name}</strong></span>}
           renderPrediction={(match,label)=><PredictedSeries bracket={bracket} match={match} label={label}
             onPick={editable?pick:null} busy={busy} actual={data.results?.[match.id]}/>}/>

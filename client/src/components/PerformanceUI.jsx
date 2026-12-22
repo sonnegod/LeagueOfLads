@@ -44,8 +44,12 @@ export function Metric({ label, metric, suffix = '', digits = 1, time = false, d
 }
 
 export function MetricGrid({ children }) { return <div className="performance-metrics">{children}</div>; }
-export function Panel({ title, children, className = '' }) {
-  return <section className={`performance-panel ${className}`}>{title && <h2>{title}</h2>}{children}</section>;
+export function Panel({ title, controls, children, className = '' }) {
+  const heading = title && <h2>{title}</h2>;
+  return <section className={`performance-panel ${className}`}>
+    {controls ? <div className="performance-panel-heading">{heading}{controls}</div> : heading}
+    {children}
+  </section>;
 }
 
 export function ReportTable({ columns, columnGroups, rows, rowKey = 'key', initialSort = 'games', initialDirection = 'desc', centerStats = false, limit = Infinity, empty = 'No eligible games in this selection.' }) {

@@ -38,6 +38,20 @@ test('larger lower bracket retains the existing round 3 first drop', () => {
   assert.equal(bracket.upperBracket[0].matches[0].loserTo, 'lb-r3-m1');
 });
 
+test('upper drops alternate sides until only one lower match remains', () => {
+  for (const lowerCount of [16, 32]) {
+    const bracket = generatePlayoffBracket(teams(16, lowerCount));
+    const drops = bracket.lowerBracket.filter((round) => round.matches[0].isDropRound);
+    const expectedOrder = [[1, 2, 3, 4, 5, 6, 7, 8], [4, 3, 2, 1], [1, 2], [1]];
+    bracket.upperBracket.forEach((round, index) => {
+      assert.deepEqual(
+        round.matches.map((match) => match.loserTo),
+        expectedOrder[index].map((number) => drops[index].matches[number - 1].id)
+      );
+    });
+  }
+});
+
 test('legacy equal-size brackets are shifted without losing first-round winners or UB drops', () => {
   const bracket = generatePlayoffBracket(teams(8, 8));
   bracket.upperBracket.forEach((round) => {
@@ -73,7 +87,7 @@ test('legacy equal-size brackets are shifted without losing first-round winners 
   assert.equal(normalized.bracket.lowerBracket[1].matches[0].id, 'lb-r2-m1');
   assert.equal(normalized.bracket.lowerBracket[1].matches[0].team1Name, 'Winner 1');
   assert.equal(normalized.bracket.lowerBracket[1].matches[0].team2Name, 'UB loser 1');
-  assert.equal(normalized.bracket.upperBracket[1].matches[0].loserTo, 'lb-r4-m1');
+  assert.equal(normalized.bracket.upperBracket[1].matches[0].loserTo, 'lb-r4-m2');
 });
 
 test('legacy migration refuses to remove a lower round that already has results', () => {
