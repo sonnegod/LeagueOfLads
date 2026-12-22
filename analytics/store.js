@@ -15,7 +15,10 @@ export function migrateAnalytics(db) {
   if (version > ANALYTICS_VERSION) throw new Error('Analytics schema is newer than this application');
   if (version === ANALYTICS_VERSION) return;
   db.transaction(() => {
+    const previousSeries=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='SeriesFacts'").get();
+    if(previousSeries)db.exec('ALTER TABLE SeriesFacts RENAME TO SeriesFacts_v11');
     db.exec(readFileSync(new URL('../scripts/db/analytics.schema.sql', import.meta.url), 'utf8'));
+    if(previousSeries)db.exec('INSERT INTO SeriesFacts SELECT * FROM SeriesFacts_v11; DROP TABLE SeriesFacts_v11');
     db.exec(readFileSync(new URL('../scripts/db/analyticsWarehouse.schema.sql', import.meta.url), 'utf8'));
     db.exec(readFileSync(new URL('../scripts/db/analyticsDraft.schema.sql', import.meta.url), 'utf8'));
     if (!db.pragma('table_info(MatchFacts)').some(column => column.name === 'SourceObservedAtUtc')) {

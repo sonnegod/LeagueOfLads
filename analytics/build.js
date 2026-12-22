@@ -3,6 +3,7 @@ import { ANALYTICS_DEFAULTS, ANALYTICS_VERSION, positiveId } from './config.js';
 import { METRICS } from './store.js';
 import { publishLeagueHighlights } from './highlights.js';
 import { bracketSeriesFormats } from './seriesStories.js';
+import {finalFormats} from '../shared/fixtureFormats.js';
 import { createWarehouseFeatures, warehouseMatchTime, summarizeWarehouseFeatures, WAREHOUSE_FACT_TABLES } from './warehouseFeatures.js';
 import { applySignupSlotOverrides, pendingSlotOverrides } from '../config/pendingRosterSlots.js';
 import { buildDraftScouting } from './draftScouting.js';
@@ -413,7 +414,7 @@ export function buildAnalytics({ analytics, league, publicDb = null, firstSeason
           }
           const linked = formats.get(series.SeriesId);
           const pairsMatch = linked && [linked.team1, linked.team2].includes(series.Team1) && [linked.team1, linked.team2].includes(series.Team2);
-          const direct = [3, 5].includes(series.BestOf) ? series.BestOf : null;
+          const direct = finalFormats.includes(series.BestOf) ? series.BestOf : null;
           const bestOf = direct && linked && direct !== linked.bestOf ? null : direct ?? (pairsMatch ? linked.bestOf : null);
           const sourceLinks=league.prepare('SELECT DISTINCT MatchId FROM SeriesMatch WHERE SeriesId=?').all(series.SeriesId);
           const sourceCount=sourceLinks.filter(link=>{

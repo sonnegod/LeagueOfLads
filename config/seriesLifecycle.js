@@ -1,6 +1,7 @@
 import {ensureMatchResultsSchema,hasTable,resultsChanged} from './matchResultsSchema.js';
 import {markBettingDirty} from '../betting/refreshQueue.js';
 import {playoffMatches,playoffHasResult} from '../shared/playoffBracket.js';
+import {finalFormats} from '../shared/fixtureFormats.js';
 
 const nyDay=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
 export const stageCode=stage=>({regular:'g',playoff:'p',tiebreaker:'t'})[stage]||stage;
@@ -26,7 +27,7 @@ export function seriesFormat(db,leagueId,stage,teams,event=null,seriesId=null) {
     const available=all.filter(m=>!m.seriesId&&pair(m.team1Id,m.team2Id,...teams));
     const match=used||(available.length===1?available[0]:null);
     const final=match&&(bracket?.grandFinals||[]).some(m=>m.id===match.id);
-    return {bestOf:event?.BestOf||match?.bestOf||(final?settings.GrandFinalBestOf:settings.PlayoffBestOf),source:event?'fixture':final?'grand_final':'playoffs',bracketMatchId:match?.id==null?null:String(match.id)};
+    return {bestOf:event?.BestOf||(final?match.bestOf||settings.GrandFinalBestOf:3),source:event?'fixture':final?'grand_final':'playoffs',bracketMatchId:match?.id==null?null:String(match.id)};
   }
   if(event)return {bestOf:event.BestOf,source:'fixture'};
   if(stageCode(stage)==='t'&&hasTable(db,'LeagueQualificationStages')) {
@@ -184,6 +185,8 @@ export function advanceCompletedPlayoffSeries(db,leagueId,now=new Date()) {
     const state=refreshSeriesLifecycle(db,series.SeriesId,now);if(state.Status!=='completed')continue;
     const a=series.Team1===match.team1Id?state.Team1Wins:state.Team2Wins,b=series.Team1===match.team1Id?state.Team2Wins:state.Team1Wins;
     if(a===b)continue;
+    // A scheduled grand final can override the format chosen when seeding.
+    if(bracket.grandFinals?.includes(match))match.bestOf=state.BestOf;
     Object.assign(match,{seriesId:series.SeriesId,team1Score:a,team2Score:b,seriesStatus:'completed'});changed=true;
     for(const [target,slot,id,name]of [[match.winnerTo,match.winnerToSlot||1,a>b?match.team1Id:match.team2Id,a>b?match.team1Name:match.team2Name],
       [match.loserTo,match.loserToSlot||2,a>b?match.team2Id:match.team1Id,a>b?match.team2Name:match.team1Name]]) {
@@ -202,11 +205,14 @@ export function repairPlayoffSeriesStage(db,seriesId,now=new Date()) {
     if(!matches.length||matches.some(({MatchId})=>stageForLeagueMatch(db,series.LeagueId,MatchId)!=='p'))
       throw new Error('Every game in the series must be after the playoff stage boundary.');
     const format=seriesFormat(db,series.LeagueId,'p',[series.Team1,series.Team2],null,seriesId);
-    if(!format.bracketMatchId||![3,5].includes(format.bestOf))throw new Error('This series needs a unique playoff matchup with a configured format.');
+    if(!format.bracketMatchId||!finalFormats.includes(format.bestOf))throw new Error('This series needs a unique playoff matchup with a configured format.');
     const competing=db.prepare(`SELECT 1 FROM SeriesLifecycle l JOIN SeriesInfo s USING(SeriesId)
       WHERE s.LeagueId=? AND s.Stage='p' AND l.BracketMatchId=? AND s.SeriesId<>?`).get(series.LeagueId,format.bracketMatchId,seriesId);
     if(competing)throw new Error('Another playoff series already claims this bracket matchup.');
-    if(series.Stage==='p')return refreshSeriesLifecycle(db,seriesId,now);
+    const existing=db.prepare('SELECT BestOf,BracketMatchId FROM SeriesLifecycle WHERE SeriesId=?').get(seriesId);
+    if(existing?.BracketMatchId&&existing.BracketMatchId!==format.bracketMatchId)
+      throw new Error('This series already claims a different playoff matchup.');
+    if(series.Stage==='p'&&existing?.BestOf!==2)return refreshSeriesLifecycle(db,seriesId,now);
     db.prepare("UPDATE SeriesInfo SET Stage='p' WHERE SeriesId=?").run(seriesId);
     db.prepare(`INSERT INTO SeriesLifecycle(SeriesId,BestOf,FormatSource,BracketMatchId,UpdatedAt)
       VALUES(?,?,?,?,?) ON CONFLICT(SeriesId) DO UPDATE SET EventId=NULL,BestOf=excluded.BestOf,

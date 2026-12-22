@@ -274,6 +274,8 @@ export function settleSeason(book,league,inputs,setup,events) {
     if(market.EventId) {
       const event=events.find(e=>e.EventId===market.EventId);
       if(!event||['cancelled','forfeit','replaced'].includes(event.Status)) {if(allVoid(book,market,'fixture_cancelled_forfeited_or_replaced'))count++;continue;}
+      // Never grade an earlier BO2 contract using a corrected BO3 result.
+      if(market.BestOf!==event.BestOf||market.Stage!==event.Stage)continue;
       const verified=verifiedFixtureGames(league,inputs,event);if(!verified) {
         holdResult(book,market,selections,'fixture_result_needs_review');
         continue;
@@ -510,6 +512,10 @@ export function runBetting({book,league,analytics,schedules,seasonId=null,now=ne
       for(const m of existing) {
         if(keepPreseason&&!m.EventId)continue;
         const event=m.EventId&&events.find(e=>e.EventId===m.EventId);
+        if(event&&(m.BestOf!==event.BestOf||m.Stage!==event.Stage)) {
+          book.db.prepare("UPDATE BettingMarkets SET Status='held',HoldReason='fixture_format_changed' WHERE MarketId=?").run(m.MarketId);
+          continue;
+        }
         const started=event&&fixtureGuard(league,event.EventId,m,now,book.env)==='The fixture has already started';
         const closed=m.Status==='locked'||marketHasClosed(m,now)||started
           ||!m.EventId&&(preseason.closed||inputs.games.some(g=>g.Stage==='regular'))||event&&(event.StartedAtUtc||event.Status==='started'||event.Status==='completed');

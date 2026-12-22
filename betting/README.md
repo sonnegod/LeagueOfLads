@@ -390,7 +390,7 @@ field can resolve a repeated hour explicitly, e.g. `2026-11-01T06:00:00Z`.
 
 ## Markets and pricing
 
-- BO2 result/draw and exact 2–0, 1–1, 0–2; BO3 and BO5 legal results/scores.
+- BO2 result/draw and exact 2–0, 1–1, 0–2. BO3, BO5, BO7 and BO9 use legal winning scores.
   Regular-season and playoff fixtures only. Tiebreakers stay separate and cannot
   contribute to either stage's betting statistics or pricing history.
 - Player single-game and entire-series props. A series prop requires every
@@ -756,8 +756,14 @@ Polling uses a ten-minute per-channel lease with heartbeat/ownership checks.
 Tracked edits remain subject to review even when team mentions disappear;
 permission/network failures cannot be mistaken for deleted messages. Dirty
 revisions persist when an import partly succeeds or its following refresh fails.
-The next poll can retry refresh without needing a new scheduling post. BO3
-tiebreaker posts retain the separate tiebreaker stage and do not create markets.
+The next poll can retry refresh without needing a new scheduling post.
+
+New scheduling posts use the active stage when the post omits the format.
+During playoffs a post with only teams and kickoff schedules a BO3. The grand
+final can use its saved format or an explicit BO5, BO7 or BO9. Tiebreakers use
+the pool format or default to BO1. A post can specify `tiebreaker BO3` to
+override that default. Tiebreakers do not create markets. Conflicting formats
+go to review. Editing just the time preserves the fixture's stage and format.
 
 The betting worker locks the full refresh before rebuilding Analytics. A second
 worker exits with code 75 (deferred), keeps pending revisions, and does not use

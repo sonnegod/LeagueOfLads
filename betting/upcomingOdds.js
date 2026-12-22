@@ -1,6 +1,7 @@
 import {fixtureGuard,seasonGuard} from './engine.js';
 import {marketHasClosed} from './marketTiming.js';
 import {ODDS_SCALE} from './pricing.js';
+import {finalFormats} from '../shared/fixtureFormats.js';
 
 export function readUpcomingSweepOdds({book,league,analyticsPath},games,now=new Date()) {
   const prices=new Map();
@@ -14,8 +15,8 @@ export function readUpcomingSweepOdds({book,league,analyticsPath},games,now=new 
       if(market.Status!=='open'||marketHasClosed(market,now)
         ||fixtureGuard(league,market.EventId,market,now,book.env)
         ||seasonGuard(league,analyticsPath,market.SeasonId,market,now,sourceState,book.env))continue;
-      if(![2,3,5].includes(market.BestOf))continue;
-      const wins=market.BestOf===5?3:2,keys=[`${wins}-0`,`0-${wins}`];
+      if(market.BestOf!==2&&!finalFormats.includes(market.BestOf))continue;
+      const wins=Math.floor(market.BestOf/2)+1,keys=[`${wins}-0`,`0-${wins}`];
       const selections=book.db.prepare(`SELECT OutcomeKey,OfferedMicros FROM BettingSelections
         WHERE MarketId=? AND IsActive=1 AND OutcomeKey IN (?,?)`).all(market.MarketId,...keys);
       if(selections.length!==2||selections.some(selection=>!Number.isSafeInteger(selection.OfferedMicros)||selection.OfferedMicros<=ODDS_SCALE))continue;

@@ -150,8 +150,8 @@ In **Admin > League > Playoffs**, review the qualified pools and use **Suggest
 matchups** to fill starting slots from the saved seed order. Selecting an already
 assigned team swaps its slot; seeding stays editable until playoff play begins.
 Publish the bracket after every entrant has a slot. Select a match card to edit
-manual scores or the grand-final format. Playoffs use BO3; the final can use BO3
-or BO5. Teams advance only after a clinch, and linked series scores come from
+manual scores or the grand-final format. Playoffs use BO3. The grand final can
+use BO3, BO5, BO7 or BO9. Teams advance only after a clinch, and linked scores come from
 the recorded games. Saves check the latest bracket revision so newer results
 cannot be overwritten by an older editor. The public bracket includes explicit
 winner/loser paths, schedules, series links and a team search.
@@ -292,20 +292,34 @@ stage defaults and the grand-final format. It also shows worker health, request
 usage, pending imports and errors, and provides manual import/retry controls.
 Automatic retrieval defaults to **Off**. Explicit admin retries and nightly
 recovery work while it is off. A running import can finish when switched off.
-Startup widens the fixture format constraint to allow BO1 tiebreakers while
+Startup widens the fixture format constraint for BO1 tiebreakers and longer finals while
 preserving existing fixture IDs, links and revision history.
 
-Groups use BO2. Tiebreakers use their saved pool format; playoffs default to BO3.
-An explicit scheduled fixture format takes priority. Grand finals need an explicit
-fixture/bracket format or a configured grand-final default. Formats are saved per
-series; later default changes do not rewrite existing series. Unknown formats or
+New Discord, admin and captain fixtures default to the active stage. Groups use
+BO2. Tiebreakers use their saved pool format or default to BO1, with BO3 available.
+Playoffs default to BO3. When both finalists are known, their fixture uses the
+grand-final format from the bracket or import settings. A format selected for
+the fixture takes priority. Changing just the kickoff keeps the saved format.
+
+Live series use fixtures from the same stage. An unscheduled grand final needs
+a bracket format or a configured grand-final default. Later default changes
+preserve existing fixtures and series. Unknown formats or
 ambiguous fixture matches require admin review. A lead or idle period does not
 complete a series. Playoff advancement uses the completed series bound to that
 specific bracket match, so a prior encounter cannot also resolve a grand final.
 Live tracking and result refreshes reconcile a saved group/tiebreaker classification
 when every tracked or imported game is after the playoff boundary and a unique
 bracket matchup confirms the format. This keeps subsequent games in the same series.
-To repair an affected series immediately on the server, run
+
+API startup and `node scripts/league/checkPlayoffSeries.js` also check existing
+BO2 series and fixtures in the active playoffs. A verified upper or lower bracket
+match gets BO3 with the original series ID. A uniquely matched fixture keeps its
+ID and gets a new revision. A 1–1 score waits for game three. Check the server
+log for skipped matchups, including conflicting scores or duplicate series.
+Old BO2 markets cannot settle against BO3 results. Pending bets on those markets
+remain on hold for review.
+
+To check one series immediately on the server, run
 `node scripts/league/checkPlayoffSeries.js --repair-series SERIES_ID`.
 
 OpenDota calls from result imports, replay enrichment and public-player jobs share

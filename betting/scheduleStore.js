@@ -4,7 +4,8 @@ import { parseScheduleMessage, PARSER_VERSION } from './scheduleParser.js';
 import { currentSeasonRoster, conflictingRosterPlayers } from './rosterMembership.js';
 import { ensurePendingRosterSchema, currentPendingSlots } from '../config/pendingRosterSlots.js';
 import {ensureRosterDisplayOrderSchema,readRosterOrder,validRosterOrder} from '../config/rosterDisplayOrder.js';
-import {allowSingleGameFixtures} from '../config/scheduleFormats.js';
+import {migrateFixtureFormats,scheduleDefaults} from '../config/scheduleFormats.js';
+import {allowedFormats,fixtureDefault,fixtureFormats} from '../shared/fixtureFormats.js';
 import {hasTable,resultsChanged} from '../config/matchResultsSchema.js';
 import {refreshSeriesLifecycle} from '../config/seriesLifecycle.js';
 
@@ -20,7 +21,7 @@ export class ScheduleStore {
     ensurePendingRosterSchema(db);
     ensureRosterDisplayOrderSchema(db);
     db.exec(readFileSync(new URL('../scripts/db/schedules.schema.sql', import.meta.url), 'utf8'));
-    allowSingleGameFixtures(db);
+    migrateFixtureFormats(db);
     const refreshColumns=db.pragma('table_info(BettingRefreshState)').map(c=>c.name);
     for(const [name,type] of Object.entries({LastAttemptAtUtc:'TEXT',LastCompletedAtUtc:'TEXT',ConsecutiveFailures:'INTEGER NOT NULL DEFAULT 0',LastErrorCode:'TEXT',NextRetryAtUtc:'TEXT',AnalyticsRequestedRevision:'INTEGER NOT NULL DEFAULT 0'}))
       if(!refreshColumns.includes(name))db.exec(`ALTER TABLE BettingRefreshState ADD COLUMN ${name} ${type}`);
@@ -120,9 +121,14 @@ export class ScheduleStore {
       const keys = this.teams(seasonId).map(t => t.TeamSubmissionId);
       const team1 = id(input.team1Key); const team2 = id(input.team2Key); const start = utc(input.scheduledStartUtc);
       if (!team1 || !team2 || team1 === team2 || !keys.includes(team1) || !keys.includes(team2)) fail('Select two teams from this season');
-      if (!start || !['regular','tiebreaker','playoff'].includes(input.stage) || ![1,2,3,5].includes(Number(input.bestOf))) fail('Enter a valid date, stage and series format');
-      if ((input.stage === 'regular' && Number(input.bestOf) !== 2) || (input.stage === 'playoff' && ![3,5].includes(Number(input.bestOf)))
-        || (input.stage==='tiebreaker'&&![1,3].includes(Number(input.bestOf)))) fail('Groups use BO2; tiebreakers use BO1 or BO3; playoffs use BO3 or BO5');
+      const infer=!input.eventId&&(input.stage==null||input.bestOf==null);
+      const defaults=infer||Number(input.bestOf)>3?scheduleDefaults(this.db,season):null;
+      if(infer) {
+        const stage=input.stage??defaults.stage;
+        input={...input,stage,bestOf:input.bestOf??fixtureDefault(defaults,stage,team1,team2)};
+      }
+      if(!start||!Object.hasOwn(fixtureFormats,input.stage)||!allowedFormats(defaults,input.stage,team1,team2).includes(Number(input.bestOf)))
+        fail('Enter a valid date, stage and series format');
       const timezone = input.timezone || 'America/New_York';
       if (typeof timezone !== 'string' || timezone.length > 60) fail('Invalid timezone');
       const status = input.status || 'scheduled';
@@ -201,13 +207,16 @@ export class ScheduleStore {
       // posts, without reparsing fixtures or dirtying betting quotes.
       if(previous&&previous.DisplayContent!==displayContent)
         this.db.prepare('UPDATE ScheduleMessages SET DisplayContent=? WHERE MessageId=?').run(displayContent,String(message.messageId));
-      if (previous?.ContentHash === hash && previous.ParserVersion === PARSER_VERSION
-        && (previous.ParseStatus!=='needs_review'||previous.Deleted)) return { unchanged: true, eventId: previous.EventId };
-      let parsed = message.deleted ? { error: 'message_deleted' } : parseScheduleMessage(message, this.teams(seasonId),
-        this.db.prepare('SELECT * FROM TeamDiscordAliases WHERE SeasonId = ?').all(seasonId));
+      // A parser upgrade or stage transition must not replace already accepted fixtures.
+      if (previous?.ContentHash === hash && (previous.ParseStatus!=='needs_review'||previous.Deleted))
+        return { unchanged: true, eventId: previous.EventId };
       const reply=message.replyTo ? this.db.prepare('SELECT EventId FROM ScheduleMessages WHERE MessageId=?').get(String(message.replyTo)) : null;
       let eventId = previous?.EventId || reply?.EventId || null;
       if(eventId&&this.get(eventId)?.SeasonId!==seasonId)return {unchanged:true,eventId,issue:'belongs_to_another_season'};
+      const season=this.db.prepare('SELECT SeasonId,ExternalLeagueId FROM LeagueSeasons WHERE SeasonId=?').get(seasonId);
+      let parsed = message.deleted ? { error: 'message_deleted' } : parseScheduleMessage(message, this.teams(seasonId),
+        this.db.prepare('SELECT * FROM TeamDiscordAliases WHERE SeasonId = ?').all(seasonId),
+        scheduleDefaults(this.db,season),eventId?this.get(eventId):null);
       if(parsed.error&&previous?.ContentHash===hash&&previous.ParserVersion===PARSER_VERSION&&previous.IssueCode===parsed.error) {
         this.db.prepare('UPDATE ScheduleMessages SET LastSeenAtUtc=? WHERE MessageId=?').run(now.toISOString(),String(message.messageId));
         return {unchanged:true,eventId,issue:parsed.error};

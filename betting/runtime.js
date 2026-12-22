@@ -6,6 +6,7 @@ import { ScheduleStore } from './scheduleStore.js';
 import { fixtureGuard,seasonGuard,settleOperationalChanges } from './engine.js';
 import {createRefreshQueue} from './refreshQueue.js';
 import {localBettingTestMode} from './localTestPolicy.js';
+import {reconcilePlayoffMatchups} from '../config/playoffMatchupRepair.js';
 
 let refreshQueue=null;
 export function queueBettingRefresh(markDirty=true) {
@@ -32,6 +33,8 @@ export function createBettingRuntime(league,betting,audit=()=>{}) {
     [fileURLToPath(new URL('../scripts/betting/run.js',import.meta.url)),'--pending'],{windowsHide:true,stdio:'ignore',env:process.env})});
   book=new BettingStore(betting,{eventGuard:(eventId,market)=>fixtureGuard(league,eventId,market),
     seasonGuard:(seasonId,market)=>seasonGuard(league,paths.analytics,seasonId,market)});
+  const report=reconcilePlayoffMatchups(league,schedules);
+  if(report.repaired.length||report.skipped.length)console.log('Playoff matchup reconciliation',report);
   refreshQueue.resume();
   return {book,schedules,analyticsPath:paths.analytics};
 }

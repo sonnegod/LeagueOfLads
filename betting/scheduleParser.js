@@ -1,4 +1,6 @@
-export const PARSER_VERSION = 7;
+import {allowedFormats,fixtureDefault} from '../shared/fixtureFormats.js';
+
+export const PARSER_VERSION = 8;
 export const LEAGUE_TIMEZONE = 'America/New_York';
 const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const weekdayAliases = {sun:'sunday',mon:'monday',tue:'tuesday',tues:'tuesday',wed:'wednesday',weds:'wednesday',
@@ -116,7 +118,7 @@ export function parseScheduleTime(text, authoredAt, horizonDays = 60, {allowPast
   return result.error ? result : {...result,assumptions:[...assumptions,...dateAssumptions]};
 }
 
-export function parseScheduleMessage(message, teams, roleAliases = []) {
+export function parseScheduleMessage(message, teams, roleAliases = [], defaults = {stage:'regular'}, existing = null) {
   const content = String(message.content || '');
   const roles = [...content.matchAll(/<@&(\d+)>/g)].map(m => m[1]);
   const leading=content.match(/^\s*(\d{1,10})\s+(?:vs\.?|v\.?|against)\s+(\d{1,10})\b/i);
@@ -137,11 +139,27 @@ export function parseScheduleMessage(message, teams, roleAliases = []) {
     ids.add(candidates[0].TeamSubmissionId);
   }
   if (ids.size !== 2) return { error: 'need_two_unique_teams' };
-  const parsed = parseScheduleTime(content.replace(/<@&\d+>/g, '').replace(/\b\d{6,10}\b/g, ''), message.editedAt || message.authoredAt,
+  // A trailing "best of 3" must never be parsed as a 3 PM kickoff.
+  const formatPattern=/\b(?:bo|best[\s-]+of)[\s-]*(\d+)\b/gi;
+  const formats=[...new Set([...content.matchAll(formatPattern)].map(match=>Number(match[1])))];
+  if(formats.length>1)return {error:'conflicting_series_formats'};
+  const parsed = parseScheduleTime(content.replace(formatPattern,'').replace(/<@&\d+>/g, '').replace(/\b\d{6,10}\b/g, ''), message.editedAt || message.authoredAt,
     60,{weekdayFallback:true});
   if (parsed.error) return parsed;
-  const stage = /\btiebreak/i.test(content) ? 'tiebreaker' : /\b(?:playoff|finals?|bo\s*[135])\b/i.test(content) ? 'playoff' : 'regular';
-  const bestOf = Number(content.match(/\bbo\s*([1235])\b/i)?.[1] || (stage === 'regular' ? 2 : /grand\s+final/i.test(content)?5:3));
-  return { ...parsed, team1Key: [...ids][0], team2Key: [...ids][1], stage, bestOf,
+  const [team1Key,team2Key]=ids;
+  const [explicit]=formats;
+  const grand=/\bgrand[\s-]*finals?\b/i.test(content);
+  const named=/\btie[\s-]*break/i.test(content)?'tiebreaker':grand||/\b(?:playoffs?|finals?)\b/i.test(content)?'playoff':
+    /\b(?:regular[\s-]+season|group[\s-]+stage|groups)\b/i.test(content)?'regular':null;
+  const previous=existing&&ids.has(existing.Team1Key)&&ids.has(existing.Team2Key)?existing:null;
+  const fallback=previous?.Stage||defaults.stage;
+  const stage=named||(explicit===1?'tiebreaker':explicit===2?'regular':
+    explicit===3&&fallback==='tiebreaker'?'tiebreaker':explicit!=null?'playoff':fallback);
+  const bestOf=explicit??(previous?.Stage===stage?previous.BestOf:
+    grand&&defaults.grandFinal?defaults.grandFinal:fixtureDefault(defaults,stage,team1Key,team2Key));
+  if(!allowedFormats(defaults,stage,team1Key,team2Key)?.includes(bestOf))return {error:'invalid_series_format'};
+  if(!named)parsed.assumptions.push(stage+' stage inferred');
+  if(explicit==null)parsed.assumptions.push('BO'+bestOf+' inferred');
+  return { ...parsed, team1Key, team2Key, stage, bestOf,
     status: /\bforfeit(?:ed)?\b/i.test(content)?'forfeit':/\b(cancelled|canceled)\b/i.test(content) ? 'cancelled' : 'scheduled', parserVersion: PARSER_VERSION };
 }

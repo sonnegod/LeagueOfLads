@@ -1,8 +1,8 @@
 import {LEAGUE_TIMEZONE,localToUtc} from '../betting/scheduleParser.js';
 import {fail} from '../betting/scheduleStore.js';
 import {currentLeagueStage,stageName} from './seriesLifecycle.js';
-
-const formats={regular:[2],tiebreaker:[3,1],playoff:[3,5]};
+import {scheduleDefaults} from './scheduleFormats.js';
+import {allowedFormats,fixtureDefault,fixtureFormats} from '../shared/fixtureFormats.js';
 
 function kickoff(value,now) {
   const match=typeof value==='string'&&value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
@@ -39,7 +39,7 @@ export function createCaptainScheduleRequests({db,schedules}) {
 
   function read(season,teamKey,now=new Date()) {
     const seasonId=season.SeasonId;
-    const stage=stageName(currentLeagueStage(db,season.ExternalLeagueId));
+    const defaults=scheduleDefaults(db,season),stage=defaults.stage;
     const opponents=db.prepare(`SELECT TeamSubmissionId AS key,TeamName AS name FROM SeasonTeams WHERE SeasonId=? AND TeamSubmissionId<>?
       ORDER BY TeamName COLLATE NOCASE,TeamSubmissionId`).all(seasonId,teamKey);
     const upcoming=db.prepare(`SELECT e.EventId,e.Revision,e.ScheduledStartUtc,e.Stage,e.BestOf,
@@ -55,7 +55,8 @@ export function createCaptainScheduleRequests({db,schedules}) {
       .map(({RequestId,Status,TeamKey,TeamName,OpponentKey,OpponentName,Stage,BestOf,KickoffUtc,PreviousKickoffUtc})=>
         ({RequestId,Status,Stage,BestOf,KickoffUtc,PreviousKickoffUtc,OpponentKey:TeamKey===teamKey?OpponentKey:TeamKey,
           OpponentName:TeamKey===teamKey?OpponentName:TeamName}));
-    return {stage,formats:formats[stage],opponents,upcoming,requests};
+    return {stage,formats:fixtureFormats[stage],opponents:opponents.map(row=>({...row,
+      bestOf:fixtureDefault(defaults,stage,teamKey,row.key),formats:allowedFormats(defaults,stage,teamKey,row.key)})),upcoming,requests};
   }
 
   function findReschedule(seasonId,teamKey,opponentKey,eventId,revision,now) {
@@ -73,10 +74,11 @@ export function createCaptainScheduleRequests({db,schedules}) {
     if(!Number.isSafeInteger(opponentKey)||opponentKey===teamKey||!db.prepare('SELECT 1 FROM SeasonTeams WHERE SeasonId=? AND TeamSubmissionId=?').get(seasonId,opponentKey))
       fail('Choose another team in the active season.');
     const event=body.eventId==null?null:findReschedule(seasonId,teamKey,opponentKey,Number(body.eventId),Number(body.revision),now);
-    const stage=event?.Stage||stageName(currentLeagueStage(db,season.ExternalLeagueId));
+    const defaults=event?null:scheduleDefaults(db,season);
+    const stage=event?.Stage||defaults.stage;
     if(!event&&body.stage!==stage)fail('The league stage changed. Refresh and try again.',409);
-    const bestOf=event?.BestOf||Number(body.bestOf);
-    if(!formats[stage].includes(bestOf))fail('Choose a series format for this stage.');
+    const bestOf=event?.BestOf??Number(body.bestOf??fixtureDefault(defaults,stage,teamKey,opponentKey));
+    if(!allowedFormats(defaults,stage,teamKey,opponentKey).includes(bestOf))fail('Choose a series format for this stage.');
     const start=kickoff(body.localTime,now);
     if(event?.ScheduledStartUtc===start)fail('Choose a different kickoff for this fixture.');
 

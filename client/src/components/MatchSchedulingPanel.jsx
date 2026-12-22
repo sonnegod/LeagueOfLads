@@ -2,8 +2,9 @@ import {useEffect,useState} from 'react';
 import './MatchSchedulingPanel.css';
 import HeldMatchDrafts from './HeldMatchDrafts';
 import MatchImportAdmin from './MatchImportAdmin';
+import {allowedFormats,fixtureDefault} from '../../../shared/fixtureFormats.js';
 
-const blank={eventId:null,revision:null,team1Key:'',team2Key:'',stage:'regular',bestOf:2,localTime:'',utcTime:'',status:'scheduled',seriesId:''};
+const blank={eventId:null,revision:null,team1Key:'',team2Key:'',localTime:'',utcTime:'',status:'scheduled',seriesId:''};
 const fixtureStatuses=[['needs_review','Needs review'],['scheduled','Scheduled'],['started','Started'],['completed','Completed'],['cancelled','Cancelled'],['forfeit','Forfeit'],['replaced','Replaced'],['all','All fixtures']];
 async function request(url,body,method='POST'){const response=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data=await response.json();if(!response.ok)throw new Error(data.error||'Request failed');return data;}
@@ -38,6 +39,10 @@ export default function MatchSchedulingPanel({seasonId,refreshKey}) {
   function edit(event){setFixture({eventId:event.EventId,revision:event.Revision,team1Key:String(event.Team1Key),team2Key:String(event.Team2Key),stage:event.Stage,
     bestOf:event.BestOf,localTime:localInput(event.ScheduledStartUtc),utcTime:'',status:event.Status==='replaced'?'needs_review':event.Status,seriesId:event.SeriesId||''});}
   const sid=data?.season?.seasonId;
+  const defaults=data?.season?.defaults;
+  const stage=fixture.stage??defaults?.stage??'regular';
+  const formats=allowedFormats(defaults,stage,Number(fixture.team1Key),Number(fixture.team2Key));
+  const bestOf=formats.includes(fixture.bestOf)?fixture.bestOf:fixtureDefault(defaults,stage,Number(fixture.team1Key),Number(fixture.team2Key));
   const visibleEvents=data?.events.filter(event=>fixtureStatus==='all'||event.Status===fixtureStatus)||[];
   return <section className="match-scheduling-panel">
     <div className="match-scheduling-intro">
@@ -78,15 +83,15 @@ export default function MatchSchedulingPanel({seasonId,refreshKey}) {
           </form>
         </article>)}</section>}
       <section className="ui-panel match-scheduling-card"><h3>{fixture.eventId?`Edit fixture #${fixture.eventId}`:'Add a fixture'}</h3>
-        <p className="match-scheduling-help">A fixture records an upcoming series between two teams. Set its kickoff time, stage and format, and update it here when plans change. Groups use BO2; choose the saved format for playoffs and tiebreakers.</p>
-        <form className="match-scheduling-form" onSubmit={e=>{e.preventDefault();const body={...fixture,team1Key:Number(fixture.team1Key),team2Key:Number(fixture.team2Key),bestOf:Number(fixture.bestOf),
+        <p className="match-scheduling-help">New fixtures use the current stage. Groups default to BO2, tiebreakers use their pool format or BO1, and playoffs default to BO3. Choose a longer format for the grand final if needed.</p>
+        <form className="match-scheduling-form" onSubmit={e=>{e.preventDefault();const body={...fixture,team1Key:Number(fixture.team1Key),team2Key:Number(fixture.team2Key),stage,bestOf,
           ...(fixture.utcTime?{scheduledStartUtc:fixture.utcTime,timezone:'UTC'}:{localTime:parserTime(fixture.localTime)}),...(fixture.seriesId?{seriesId:Number(fixture.seriesId)}:{})};if(fixture.utcTime)delete body.localTime;if(!fixture.seriesId)delete body.seriesId;
           if(fixture.eventId&&!fixture.seriesId)body.seriesId=null;
           run(()=>request(`/api/admin/matches/seasons/${sid}/events`,body),'Fixture saved.').then(saved=>{if(saved)setFixture(blank);});}}>
           {['team1Key','team2Key'].map((key,i)=><label key={key}>Team {i+1}<select required value={fixture[key]} onChange={e=>setFixture(f=>({...f,[key]:e.target.value}))}><option value="">Select team</option>
             {data.teams.map(t=><option key={t.teamKey} value={t.teamKey}>{t.name}</option>)}</select></label>)}
-          <label>Stage<select value={fixture.stage} onChange={e=>setFixture(f=>({...f,stage:e.target.value,bestOf:e.target.value==='regular'?2:3}))}><option value="regular">Groups</option><option value="tiebreaker">Tiebreakers</option><option value="playoff">Playoffs</option></select></label>
-          <label>Format<select value={fixture.bestOf} onChange={e=>setFixture(f=>({...f,bestOf:Number(e.target.value)}))}>{(fixture.stage==='regular'?[2]:fixture.stage==='tiebreaker'?[1,3]:[3,5]).map(n=><option key={n} value={n}>BO{n}</option>)}</select></label>
+          <label>Stage<select value={stage} onChange={e=>setFixture(f=>({...f,stage:e.target.value,bestOf:undefined}))}><option value="regular">Groups</option><option value="tiebreaker">Tiebreakers</option><option value="playoff">Playoffs</option></select></label>
+          <label>Format<select value={bestOf} onChange={e=>setFixture(f=>({...f,bestOf:Number(e.target.value)}))}>{formats.map(n=><option key={n} value={n}>BO{n}</option>)}</select></label>
           <label>Kickoff (New York time)<input required={!fixture.utcTime} type="datetime-local" value={fixture.localTime} onChange={e=>setFixture(f=>({...f,localTime:e.target.value}))} /></label>
           <label>Exact UTC kickoff (optional)<input placeholder="2026-11-01T06:00:00Z" value={fixture.utcTime} onChange={e=>setFixture(f=>({...f,utcTime:e.target.value}))} /><small>Use for an ambiguous daylight-saving time.</small></label>
           <label>Status<select value={fixture.status} onChange={e=>setFixture(f=>({...f,status:e.target.value}))}>{['scheduled','started','completed','needs_review','cancelled','forfeit'].map(s=><option key={s} value={s}>{s.replace('_',' ')}</option>)}</select></label>

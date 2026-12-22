@@ -43,6 +43,23 @@ test('live series completion gates settlement without changing accepted prices',
   }finally{f.close();}
 });
 
+test('a corrected playoff fixture cannot grade a BO2 draw ticket against BO3 results',()=>{
+  const f=fixture();try {
+    const event=schedule(f);refresh(f,openedAt);
+    const quote=f.betting.prepare(`SELECT s.SelectionId,s.OfferedMicros,m.MarketId,m.QuoteVersion FROM BettingSelections s
+      JOIN BettingMarkets m USING(MarketId) WHERE m.EventId=? AND m.MarketType='series_winner' AND s.OutcomeKey='draw'`).get(event.EventId);
+    const ticket=f.book.accept('99',{seasonId:1,stake:100,requestKey:'playoff_format_repair',legs:[{selectionId:quote.SelectionId,quoteVersion:quote.QuoteVersion}]});
+    series(f,{stage:'p',matches:[1,2,3]});
+    f.analytics.exec("UPDATE MatchFacts SET Stage='playoff',WinnerTeamId=CASE WHEN MatchId=2 THEN 1022222 ELSE 1011111 END WHERE MatchId IN (1,2,3)");
+    f.league.prepare("UPDATE ScheduledEvents SET Stage='playoff',BestOf=3,Revision=Revision+1,SeriesId=900,Status='started' WHERE EventId=?").run(event.EventId);
+    refresh(f);
+    assert.equal(f.schedules.get(event.EventId).Status,'completed');
+    assert.equal(f.betting.prepare('SELECT Status FROM BettingTickets WHERE TicketId=?').get(ticket.ticketId).Status,'pending');
+    assert.equal(f.betting.prepare('SELECT AcceptedMicros FROM BettingTicketLegs WHERE TicketId=?').get(ticket.ticketId).AcceptedMicros,quote.OfferedMicros);
+    assert.equal(f.betting.prepare('SELECT HoldReason FROM BettingMarkets WHERE MarketId=?').get(quote.MarketId).HoldReason,'fixture_format_changed');
+  }finally{f.close();}
+});
+
 test('played fixtures link and settle automatically by New York date, preserving accepted odds across repeat nights',()=>{
   const f=fixture();try {
     const first=schedule(f),second=schedule(f,'2026-10-18T01:00:00Z');
@@ -121,8 +138,8 @@ test('automatic linking excludes other dates, stages, leagues, teams, empty seri
   }finally{f.close();}
 });
 
-test('playoff fixtures automatically link and settle after the BO3 or BO5 clincher',()=>{
-  for(const bestOf of [3,5]) {
+test('playoff fixtures automatically link and settle after the clincher for every supported final length',()=>{
+  for(const bestOf of [3,5,7,9]) {
     const f=fixture();try {
       const event=schedule(f,undefined,{stage:'playoff',bestOf});refresh(f,openedAt);
       const matches=Array.from({length:(bestOf+1)/2},(_,index)=>index+1);

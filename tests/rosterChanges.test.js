@@ -361,6 +361,29 @@ test('captain schedule requests require the captain and admin at their respectiv
   }finally{if(server){server.closeAllConnections();await new Promise(done=>server.close(done));}f.close();}
 });
 
+test('captain requests default to BO3 in playoffs and use the configured final for the matching opponent',()=>{
+  const f=fixture();
+  try {
+    f.league.exec(`CREATE TABLE IF NOT EXISTS LeagueStageBoundaries(LeagueId INTEGER,GroupEndMatchId INTEGER,TieBreakerEndMatchId INTEGER);
+      INSERT OR REPLACE INTO LeagueStageBoundaries VALUES(200,10,20);
+      CREATE TABLE IF NOT EXISTS PlayoffBracket(LeagueId INTEGER,PlayoffStructure TEXT);`);
+    f.league.prepare('INSERT INTO PlayoffBracket VALUES(200,?)').run(JSON.stringify({
+      upperBracket:[{matches:[{team1Id:2000021,team2Id:2000022}]}],
+      grandFinals:[{team1Id:2000023,team2Id:2000021,bestOf:7}]}));
+    const requests=createCaptainScheduleRequests({db:f.league,schedules:f.schedules});
+    const season={SeasonId:2,ExternalLeagueId:200};
+    const options=requests.read(season,21,now);
+    assert.equal(options.stage,'playoff');
+    assert.equal(options.formats[0],3);
+    assert.deepEqual(options.opponents.find(row=>row.key===22).formats,[3]);
+    assert.throws(()=>requests.submit(season,21,{opponentKey:22,stage:'playoff',bestOf:5,localTime:'2026-10-19T20:00'},'210',now),/series format/);
+    assert.equal(options.opponents.find(row=>row.key===23).bestOf,7);
+    const requestId=requests.submit(season,21,{opponentKey:23,stage:'playoff',localTime:'2026-10-19T20:00'},'210',now);
+    const {eventId}=requests.decide(2,requestId,'approved','99',now);
+    assert.equal(f.schedules.get(eventId).BestOf,7);
+  }finally{f.close();}
+});
+
 test('schedule approval links duplicate Discord posts and rescheduling keeps the same fixture and checks its revision',()=>{
   const f=fixture();
   try {

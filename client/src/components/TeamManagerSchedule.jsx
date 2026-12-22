@@ -23,7 +23,8 @@ export default function TeamManagerSchedule({season,team}) {
   const opponents=data?.opponents.filter(item=>!data.requests.some(row=>row.Status==='pending'&&row.Stage===data.stage&&row.OpponentKey===item.key)
     &&!data.upcoming.some(event=>event.Stage===data.stage&&event.OpponentKey===item.key))||[];
   const selectedOpponent=opponents.find(item=>String(item.key)===opponent);
-  const bestOf=reschedule?.BestOf||(data?.formats.includes(Number(format))?Number(format):data?.formats[0]);
+  const formats=selectedOpponent?.formats??data?.formats;
+  const bestOf=reschedule?.BestOf||(formats?.includes(Number(format))?Number(format):selectedOpponent?.bestOf??formats?.[0]);
 
   async function submit(event) {
     event.preventDefault();
@@ -37,7 +38,7 @@ export default function TeamManagerSchedule({season,team}) {
       });
       const result=await response.json();
       if(!response.ok)throw Error(result.error||'Unable to submit scheduling request.');
-      setData(result);setReschedule(null);setOpponent('');setLocalTime('');
+      setData(result);setReschedule(null);setOpponent('');setFormat('');setLocalTime('');
       setMessage(`Schedule request #${result.requestId} submitted for review.`);
     }catch(err){setError(err.message);}finally{setBusy(false);}
   }
@@ -62,15 +63,15 @@ export default function TeamManagerSchedule({season,team}) {
         <h2>{reschedule?'Request a new time':'Request a kickoff'}</h2>
         <form className="roster-request-form" onSubmit={submit}>
           <label>Your team<input readOnly value={team.name}/></label>
-          <label>Opponent{reschedule?<input readOnly value={reschedule.OpponentName}/>:<select value={selectedOpponent?opponent:''} disabled={busy||loading} required onChange={event=>setOpponent(event.target.value)}>
+          <label>Opponent{reschedule?<input readOnly value={reschedule.OpponentName}/>:<select value={selectedOpponent?opponent:''} disabled={busy||loading} required onChange={event=>{setOpponent(event.target.value);setFormat('');}}>
             <option value="">{opponents.length?'Select another team':'No opponents available'}</option>
             {opponents.map(item=><option key={item.key} value={item.key}>{item.name}</option>)}
           </select>}</label>
           <label>{reschedule?'New kickoff (New York time)':'Kickoff (New York time)'}<input type="datetime-local" value={localTime}
             disabled={busy||loading} required onChange={event=>setLocalTime(event.target.value)}/></label>
-          <label>Series format{reschedule||data.formats.length===1?<input readOnly value={`${stageLabel[reschedule?.Stage||data.stage]} · BO${bestOf}`}/>:
+          <label>Series format{reschedule||formats.length===1?<input readOnly value={`${stageLabel[reschedule?.Stage||data.stage]} · BO${bestOf}`}/>:
             <select value={bestOf} disabled={busy||loading} onChange={event=>setFormat(event.target.value)}>
-              {data.formats.map(value=><option key={value} value={value}>{stageLabel[data.stage]} · BO{value}</option>)}
+              {formats.map(value=><option key={value} value={value}>{stageLabel[data.stage]} · BO{value}</option>)}
             </select>}</label>
           <div className="roster-request-actions"><button className="ui-button-primary" disabled={busy||loading||(!reschedule&&!selectedOpponent)||!localTime}>
             {busy?'Submitting…':'Submit for review'}</button>

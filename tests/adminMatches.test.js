@@ -45,6 +45,19 @@ test('league match administration restricts reads and writes without exposing be
   });
 });
 
+test('new admin fixtures default to the current playoff stage with BO3 and honor explicit finals',async()=>{
+  await fixture(async f=>{
+    f.league.exec(`CREATE TABLE LeagueStageBoundaries(LeagueId INTEGER,GroupEndMatchId INTEGER,TieBreakerEndMatchId INTEGER);
+      INSERT INTO LeagueStageBoundaries VALUES(100,10,20);`);
+    assert.equal((await(await f.request('/status')).json()).season.defaults.stage,'playoff');
+    const body={team1Key:11,team2Key:12,scheduledStartUtc:eventBody.scheduledStartUtc};
+    const create=async input=>(await(await f.request('/seasons/1/events','admin','POST',input)).json()).event;
+    const normal=await create(body),final=await create({...body,bestOf:7});
+    assert.deepEqual([normal.Stage,normal.BestOf],['playoff',3]);
+    assert.deepEqual([final.Stage,final.BestOf],['playoff',7]);
+  });
+});
+
 test('fixtures preserve revisions, local-time conversion, audit attribution and automatic betting refresh notifications',async()=>{
   await fixture(async f=>{
     const created=await f.request('/seasons/1/events','admin','POST',eventBody);assert.equal(created.status,201);

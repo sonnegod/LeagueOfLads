@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {finalFormats} from '../../../shared/fixtureFormats.js';
 
 async function request(path,method='GET',body) {
   const response=await fetch('/api/admin/matches/imports'+path,{method,cache:'no-store',headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
@@ -6,11 +7,11 @@ async function request(path,method='GET',body) {
 }
 const when=value=>value?new Date(value).toLocaleString('en-US',{timeZone:'America/New_York',dateStyle:'short',timeStyle:'short'}):'—';
 function Settings({settings,busy,run}) {
-  const [enabled,setEnabled]=useState(Boolean(settings.Enabled)),[playoff,setPlayoff]=useState(settings.PlayoffBestOf),[final,setFinal]=useState(settings.GrandFinalBestOf||'');
-  return <form className="match-scheduling-form" onSubmit={event=>{event.preventDefault();run('/settings','PUT',{enabled,playoffBestOf:Number(playoff),grandFinalBestOf:final?Number(final):null,revision:settings.Revision});}}>
+  const [enabled,setEnabled]=useState(Boolean(settings.Enabled)),[final,setFinal]=useState(settings.GrandFinalBestOf||'');
+  return <form className="match-scheduling-form" onSubmit={event=>{event.preventDefault();run('/settings','PUT',{enabled,playoffBestOf:3,grandFinalBestOf:final?Number(final):null,revision:settings.Revision});}}>
     <label>Automatic result imports<select value={enabled?'on':'off'} onChange={event=>setEnabled(event.target.value==='on')}><option value="off">Off · nightly recovery only</option><option value="on">On · retrieve finished live games</option></select></label>
-    <label>Playoff default<select value={playoff} onChange={event=>setPlayoff(event.target.value)}>{[3,5].map(n=><option key={n} value={n}>BO{n}</option>)}</select></label>
-    <label>Grand final default<select value={final} onChange={event=>setFinal(event.target.value)}><option value="">Require an explicit format</option>{[3,5].map(n=><option key={n} value={n}>BO{n}</option>)}</select></label>
+    <label>Playoff default<input readOnly value="BO3"/></label>
+    <label>Grand final default<select value={final} onChange={event=>setFinal(event.target.value)}><option value="">Require an explicit format</option>{finalFormats.map(n=><option key={n} value={n}>BO{n}</option>)}</select></label>
     <button disabled={busy}>Save import settings</button>
   </form>;
 }
@@ -47,7 +48,7 @@ export default function MatchImportAdmin({seasonId,refreshKey}) {
         {jobs.map(job=><tr key={job.MatchId}><td>{job.ResultStatus==='imported'?<a href={`/match/${job.MatchId}`}>{job.MatchId}</a>:job.MatchId}{job.SeriesId&&<small> · Series {job.SeriesId}</small>}</td>
           <td>{job.ResultStatus.replaceAll('_',' ')} / {job.EnrichmentStatus}</td><td>{!job.WorkerEligible&&!job.ManualRequested?'Next nightly run':when(job.NextAttemptAt)}</td><td>{job.LastError|| (job.SeriesStatus==='needs_format'?'Confirm the series format.':'Waiting for OpenDota data.')}
           {job.SeriesId&&['needs_format','needs_review'].includes(job.SeriesStatus)&&<form className="held-match-draft-actions" onSubmit={event=>{event.preventDefault();run(`/series/${job.SeriesId}/format`,'PUT',{bestOf:Number(formats[job.SeriesId])});}}>
-            <label>Series format<select required value={formats[job.SeriesId]||''} onChange={event=>setFormats(old=>({...old,[job.SeriesId]:event.target.value}))}><option value="">Choose format</option>{(job.Stage==='g'?[2]:job.Stage==='t'?[1,3]:[3,5]).map(n=><option key={n} value={n}>BO{n}</option>)}</select></label><button disabled={busy}>Set format</button>
+            <label>Series format<select required value={formats[job.SeriesId]||''} onChange={event=>setFormats(old=>({...old,[job.SeriesId]:event.target.value}))}><option value="">Choose format</option>{(job.Stage==='g'?[2]:job.Stage==='t'?[1,3]:finalFormats).map(n=><option key={n} value={n}>BO{n}</option>)}</select></label><button disabled={busy}>Set format</button>
           </form>}</td><td><button type="button" disabled={busy||job.ResultStatus==='live'} onClick={()=>run(`/${job.MatchId}/retry`,'POST',{})}>Retry</button></td></tr>)}
       </tbody></table></div>}
     </>:<p>Loading match imports…</p>}

@@ -1,4 +1,6 @@
 import express from 'express';
+import {scheduleDefaults} from '../config/scheduleFormats.js';
+import {finalFormats} from '../shared/fixtureFormats.js';
 import {fetchOpenDota,openDotaBudgetStatus} from '../config/openDotaClient.js';
 import {ensureMatchResultsSchema,resultsChanged} from '../config/matchResultsSchema.js';
 import {enqueueLeagueMatch} from '../config/matchResults.js';
@@ -37,7 +39,7 @@ export function createAdminMatchRouter({league,schedules,captainSchedules,includ
         OR (t.SeriesId IS NULL AND t.LastError IS NOT NULL) OR s.Status IN ('needs_format','needs_review') ORDER BY t.LastAttemptAt DESC,t.MatchId DESC LIMIT 50`).all()})));
   router.put('/imports/settings',endpoint((req,res)=>{
     const {enabled,playoffBestOf,grandFinalBestOf,revision}=req.body||{};
-    if(typeof enabled!=='boolean'||![3,5].includes(Number(playoffBestOf))||grandFinalBestOf!==null&&![3,5].includes(Number(grandFinalBestOf)))fail('Choose BO3 or BO5 default formats');
+    if(typeof enabled!=='boolean'||Number(playoffBestOf)!==3||grandFinalBestOf!==null&&!finalFormats.includes(Number(grandFinalBestOf)))fail('Playoffs use BO3. Choose a supported grand final format.');
     const updated=league.prepare('UPDATE MatchResultsSettings SET Enabled=?,PlayoffBestOf=?,GrandFinalBestOf=?,Revision=Revision+1 WHERE Id=1 AND Revision=?')
       .run(Number(enabled),Number(playoffBestOf),grandFinalBestOf===null?null:Number(grandFinalBestOf),Number(revision));
     if(!updated.changes)fail('Import settings changed. Refresh before saving.',409);
@@ -58,10 +60,10 @@ export function createAdminMatchRouter({league,schedules,captainSchedules,includ
   }));
   router.put('/imports/series/:seriesId/format',endpoint((req,res)=>{
     const seriesId=positive(req.params.seriesId),bestOf=Number(req.body?.bestOf);
-    if(![1,2,3,5].includes(bestOf))fail('Select BO1, BO2, BO3 or BO5');
+    if(![1,2,...finalFormats].includes(bestOf))fail('Select a supported series format');
     const source=league.prepare('SELECT * FROM SeriesInfo WHERE SeriesId=?').get(seriesId);
     if(!source)fail('Series not found',404);
-    if(!(source.Stage==='g'?[2]:source.Stage==='t'?[1,3]:[3,5]).includes(bestOf))fail('Choose the format supported by this stage');
+    if(!(source.Stage==='g'?[2]:source.Stage==='t'?[1,3]:finalFormats).includes(bestOf))fail('Choose the format supported by this stage');
     const event=league.prepare("SELECT * FROM ScheduledEvents WHERE SeriesId=? AND Status NOT IN ('replaced','cancelled','forfeit')").get(seriesId);
     if(event&&event.BestOf!==bestOf)fail('Update the scheduled fixture format first so its betting rules match.',409);
     refreshSeriesLifecycle(league,seriesId);
@@ -132,7 +134,7 @@ export function createAdminMatchRouter({league,schedules,captainSchedules,includ
     const season=sid?league.prepare('SELECT SeasonId,LeagueName,Status,ExternalLeagueId FROM LeagueSeasons WHERE SeasonId=?').get(sid):null;
     if(sid&&!season)fail('Season not found',404);
     return res.json({localTesting:includeLocalTests,
-      season:season?{seasonId:sid,name:season.LeagueName,status:season.Status,leagueId:season.ExternalLeagueId}:null,
+      season:season?{seasonId:sid,name:season.LeagueName,status:season.Status,leagueId:season.ExternalLeagueId,defaults:scheduleDefaults(league,season)}:null,
       seasons:league.prepare('SELECT SeasonId,LeagueName,Status FROM LeagueSeasons ORDER BY ExternalLeagueId DESC NULLS LAST,SeasonId DESC LIMIT 30')
         .all().map(s=>({seasonId:s.SeasonId,name:s.LeagueName,status:s.Status})),
       teams:sid?schedules.teams(sid).map(t=>({teamKey:t.TeamSubmissionId,name:t.TeamName,teamId:t.ExternalTeamId})):[],

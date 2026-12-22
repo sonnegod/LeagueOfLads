@@ -214,6 +214,54 @@ test('Discord polling leases prevent overlapping runs and reject a lease lost du
   }finally{f.close();}
 });
 
+test('Discord defaults to the active stage, respects format overrides and preserves existing schedules',async()=>{
+  const f=pollFixture([message(100)]);try {
+    await f.poll();
+    const event=id=>f.store.get(f.league.prepare('SELECT EventId FROM ScheduleMessages WHERE MessageId=?').get(String(id)).EventId);
+    const group=event(100);
+    f.league.exec(`UPDATE ScheduleMessages SET ParserVersion=7;
+      CREATE TABLE LeagueStageBoundaries(LeagueId INTEGER,GroupEndMatchId INTEGER,TieBreakerEndMatchId INTEGER);
+      INSERT INTO LeagueStageBoundaries VALUES(100,10,20);`);
+    f.posts.set('101',message(101));
+    f.posts.set('102',message(102,'1011111 vs 1022222 Monday 9est grand finals BO7'));
+    f.posts.set('103',message(103,'1011111 vs 1022222 Tuesday 9est playoffs BO2'));
+    await f.poll();
+    assert.deepEqual(event(100),group);
+    assert.deepEqual([event(101).Stage,event(101).BestOf],['playoff',3]);
+    assert.deepEqual([event(102).Stage,event(102).BestOf],['playoff',7]);
+    assert.equal(f.league.prepare("SELECT IssueCode FROM ScheduleMessages WHERE MessageId='103'").get().IssueCode,'invalid_series_format');
+    f.posts.set('102',message(102,'1011111 vs 1022222 Monday 8est',{editedAt:new Date(+instant+30000)}));
+    await f.poll();
+    assert.equal(event(102).BestOf,7);
+    assert.equal(event(102).Revision,2);
+    assert.equal((await f.poll()).changed,0);
+  }finally{f.close();}
+});
+
+test('Discord uses BO1 or the saved tiebreaker pool and recognizes the grand final in either team order',async()=>{
+  const f=pollFixture([message(100),message(101,'1011111 vs 1022222 Sunday 9est BO3')]);try {
+    f.league.exec(`CREATE TABLE LeagueStageBoundaries(LeagueId INTEGER,GroupEndMatchId INTEGER,TieBreakerEndMatchId INTEGER);
+      INSERT INTO LeagueStageBoundaries VALUES(100,10,NULL);
+      CREATE TABLE LeagueQualificationStages(LeagueId INTEGER,SnapshotJson TEXT);
+      CREATE TABLE PlayoffBracket(LeagueId INTEGER,PlayoffStructure TEXT);`);
+    await f.poll();
+    const formats=()=>f.store.list(1).map(event=>[event.Stage,event.BestOf]);
+    assert.deepEqual(formats(),[['tiebreaker',1],['tiebreaker',3]]);
+    f.league.prepare('INSERT INTO LeagueQualificationStages VALUES(100,?)').run(JSON.stringify({
+      pools:[{teams:[{TeamId:1011111},{TeamId:1022222}],bestOf:3}]}));
+    f.posts.set('102',message(102,'1022222 vs 1011111 Monday 9est'));
+    f.posts.set('103',message(103,'1011111 vs 1022222 Monday 10est BO1'));
+    await f.poll();
+    assert.deepEqual(formats().slice(-2),[['tiebreaker',3],['tiebreaker',1]]);
+    f.league.exec('UPDATE LeagueStageBoundaries SET TieBreakerEndMatchId=20');
+    f.league.prepare('INSERT INTO PlayoffBracket VALUES(100,?)').run(JSON.stringify({
+      grandFinals:[{team1Id:1022222,team2Id:1011111,bestOf:9}]}));
+    f.posts.set('104',message(104,'1011111 vs 1022222 Monday 11est'));
+    await f.poll();
+    assert.deepEqual(formats().at(-1),['playoff',9]);
+  }finally{f.close();}
+});
+
 test('Discord ignores bots and old/unrelated posts; explicit BO3 tiebreakers keep their separate stage',async()=>{
   const f=pollFixture([message(100,'hello'),message(101,undefined,{author:{bot:true}}),message(102,undefined,{createdAt:new Date('2026-09-01T12:00:00Z')}),
     message(103,'1011111 vs 1022222 Saturday 9est tiebreaker BO3')]);try {

@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {finalFormats} from '../shared/fixtureFormats.js';
 import {playoffMatches,playoffResult,playoffFormat,playoffHasResult,playoffSources,resolvePlayoffProgression,generatePlayoffBracket} from '../shared/playoffBracket.js';
 import {hasTable,resultsChanged} from './matchResultsSchema.js';
 import {refreshSeriesLifecycle,advanceCompletedPlayoffSeries,stageForLeagueMatch} from './seriesLifecycle.js';
@@ -102,7 +103,7 @@ export function playoffSeriesCandidates(db,leagueId,{matchId,team1Id,team2Id,bes
   const match={...original,team1Id:Number(team1Id),team2Id:Number(team2Id),bestOf:Number(bestOf)};
   if(![match.team1Id,match.team2Id].every(id=>Number.isSafeInteger(id)&&id>0)||match.team1Id===match.team2Id)
     fail('Both teams must be known before attaching a series.');
-  if(!(match.bracket==='grand'?[3,5]:[3]).includes(match.bestOf))fail('Choose a valid playoff format.');
+  if(!(match.bracket==='grand'?finalFormats:[3]).includes(match.bestOf))fail('Choose a valid playoff format.');
   const rows=db.prepare(`SELECT * FROM SeriesInfo WHERE LeagueId=? AND ((Team1=? AND Team2=?) OR (Team1=? AND Team2=?))
     ORDER BY SeriesId DESC`).all(leagueId,match.team1Id,match.team2Id,match.team2Id,match.team1Id);
   return rows.flatMap(series=>{
@@ -154,7 +155,7 @@ export function savePlayoffBracket(db,leagueId,{bracketData,revision},audit=()=>
     const attachments=[];
     for(const match of matches) {
       match.bestOf=playoffFormat(match);
-      if(match.bracket==='grand'?![3,5].includes(match.bestOf):match.bestOf!==3)fail('Playoffs use BO3. Choose BO3 or BO5 for the grand final.');
+      if(match.bracket==='grand'?!finalFormats.includes(match.bestOf):match.bestOf!==3)fail('Playoffs use BO3. Choose a supported grand final format.');
       for(const slot of [1,2]) {
         const key=`team${slot}Id`,teamId=identity(match[key]);
         if(teamId!==null&&(!Number.isSafeInteger(teamId)||teamId<=0))fail('Select valid teams.');

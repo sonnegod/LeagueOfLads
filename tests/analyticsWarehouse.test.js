@@ -12,6 +12,20 @@ import { emitWarehouseHighlights } from '../analytics/warehouseHighlights.js';
 import { warehouseRecap } from '../analytics/warehouseRecap.js';
 
 const now = new Date('2026-10-18T12:00:00.000Z');
+test('analytics migration preserves existing series and accepts longer grand finals',()=>{
+  const db=new Database(':memory:');
+  try {
+    db.exec(readFileSync(new URL('../scripts/db/analytics.schema.sql',import.meta.url),'utf8').replace('IN (3, 5, 7, 9)','IN (3, 5)'));
+    db.exec(`INSERT INTO AnalyticsMigrations VALUES(11,'2026-10-01');
+      INSERT INTO AnalyticsRuns(RunId,StartedAtUtc,AsOfUtc,Version,Status) VALUES(1,'2026-10-01','2026-10-01',11,'complete');
+      INSERT INTO SeriesFacts VALUES(1,10,1,11,12,5,'Final',4);`);
+    const before=db.prepare('SELECT * FROM SeriesFacts').get();
+    migrateAnalytics(db);
+    assert.deepEqual(db.prepare('SELECT * FROM SeriesFacts').get(),before);
+    db.exec("INSERT INTO SeriesFacts VALUES(1,11,1,11,12,9,'Final',6)");
+    assert.deepEqual(db.pragma('foreign_key_check'),[]);
+  }finally{db.close();}
+});
 function fixture() {
   const league = new Database(':memory:'), analytics = new Database(':memory:');
   analytics.pragma('foreign_keys=ON'); migrateAnalytics(analytics);
@@ -210,7 +224,7 @@ test('version 6 migrates additively, failed builds roll back features, correctio
     old.exec(readFileSync(new URL('../scripts/db/analytics.schema.sql', import.meta.url), 'utf8'));
     old.exec("INSERT INTO AnalyticsMigrations VALUES(6,'2026-10-01T00:00:00Z');UPDATE HighlightSettings SET Paused=1 WHERE Id=1");
     migrateAnalytics(old);
-    assert.equal(old.prepare('SELECT MAX(Version) v FROM AnalyticsMigrations').get().v, 11);
+    assert.equal(old.prepare('SELECT MAX(Version) v FROM AnalyticsMigrations').get().v, 12);
     assert.equal(old.prepare('SELECT Paused FROM HighlightSettings WHERE Id=1').get().Paused, 1);
   } finally { old.close(); }
   const f = fixture(); try {

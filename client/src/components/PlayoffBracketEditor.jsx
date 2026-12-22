@@ -3,6 +3,7 @@ import {Link} from 'react-router-dom';
 import {generatePlayoffBracket,playoffMatches,playoffLabels,playoffFormat,playoffHasResult,playoffResult,resolvePlayoffProgression,suggestPlayoffSeeding} from '../../../shared/playoffBracket.js';
 import PlayoffBracketBoard from './PlayoffBracketBoard';
 import BracketChallengeAdmin from './BracketChallengeAdmin';
+import {finalFormats} from '../../../shared/fixtureFormats.js';
 
 async function request(path,options={}) {
   const response=await fetch(path,{cache:'no-store',...options});const data=await response.json();
@@ -33,7 +34,7 @@ function MatchEditor({match,detail={},label,published,onApply,onClose}) {
       team1Score:Number(a),team2Score:Number(b),resultSource:manual||!linked?'manual':'recorded'};
     changes.seriesStatus=changes.resultSource==='manual'?undefined:recorded?detail.seriesStatus:
       candidates.series.find(item=>String(item.seriesId)===seriesId)?.status||'in_progress';
-    if(![3,5].includes(changes.bestOf))return setError('Choose the grand-final format.');
+    if(!finalFormats.includes(changes.bestOf))return setError('Choose the grand-final format.');
     const result=playoffResult({...match,...changes});if(!result.valid)return setError(`Enter a valid BO${changes.bestOf} score.`);
     const problem=onApply(match.id,changes);if(problem)setError(problem);
   }
@@ -41,7 +42,7 @@ function MatchEditor({match,detail={},label,published,onApply,onClose}) {
     <div className="playoff-panel-heading"><h3>{label}</h3><button type="button" aria-label="Close match editor" onClick={onClose}>Close</button></div>
     <form onSubmit={apply}>
       <label>Series format{match.bracket==='grand'?<select value={bestOf} disabled={recorded&&Boolean(detail.bestOf)} onChange={event=>{setBestOf(event.target.value);setSeriesId('');}}>
-        <option value="">Choose format</option><option value="3">BO3</option><option value="5">BO5</option></select>:<strong>BO3 · First to 2 wins</strong>}</label>
+        <option value="">Choose format</option>{finalFormats.map(n=><option key={n} value={n}>BO{n}</option>)}</select>:<strong>BO3 · First to 2 wins</strong>}</label>
       {!recorded&&<>
         <label>Recorded series<select value={seriesId} disabled={!published||!match.team1Id||!match.team2Id||!bestOf||candidates.loading} onChange={event=>{
           const id=event.target.value,chosen=candidates.series.find(item=>String(item.seriesId)===id);setSeriesId(id);setManual(false);setError('');
@@ -53,9 +54,9 @@ function MatchEditor({match,detail={},label,published,onApply,onClose}) {
         {!published?<p>Save the bracket to attach a recorded series.</p>:!match.team1Id||!match.team2Id?<p>Both teams must be known before attaching a series.</p>:candidates.error?<p role="alert" className="playoff-error">{candidates.error}</p>:!candidates.loading&&!candidates.series.length&&<p>No matching playoff series available.</p>}
       </>}
       <div className="playoff-edit-scores">{[[1,a,setA],[2,b,setB]].map(([slot,value,setValue])=><label key={slot}><span title={match[`team${slot}Name`]||'Awaiting team'}>{match[`team${slot}Name`]||'Awaiting team'}</span>
-        <input aria-label={`Team ${slot} score`} type="number" min="0" max={bestOf==='5'?3:2} step="1" required value={value} disabled={!match.team1Id||!match.team2Id} onChange={event=>{setValue(event.target.value);setManual(true);}}/></label>)}</div>
+        <input aria-label={`Team ${slot} score`} type="number" min="0" max={Math.ceil(Number(bestOf)/2)} step="1" required value={value} disabled={!match.team1Id||!match.team2Id} onChange={event=>{setValue(event.target.value);setManual(true);}}/></label>)}</div>
       {linked&&<p>You can edit these scores while keeping the series attached. Manual scores stay in place when recorded results update.</p>}
-      <p>A score lead stays in progress. Teams advance after 2 wins in BO3 or 3 wins in BO5.</p>
+      {bestOf&&<p>The first team to {Math.ceil(Number(bestOf)/2)} wins takes the series.</p>}
       {detail.kickoff&&<p>Scheduled: {new Date(detail.kickoff).toLocaleString('en-US',{timeZone:'America/New_York'})} NY. Edit scheduling under League → Match.</p>}
       {(detail.seriesId||seriesId)&&<Link to={`/series/${detail.seriesId||seriesId}`}>View recorded series</Link>}
       {error&&<p role="alert" className="playoff-error">{error}</p>}
@@ -81,7 +82,7 @@ export default function PlayoffBracketEditor() {
         let initial=value.playoffBracket;
         if(!initial&&value.result?.length) {
           initial=generatePlayoffBracket(value.result);
-          initial.grandFinals.forEach(match=>{match.bestOf=value.grandFinalDefault||5;});
+          initial.grandFinals.forEach(match=>{match.bestOf=value.grandFinalDefault||3;});
         }
         setData(value);setBracket(initial);setError('');setNewResults(false);setSelectedId(null);
       }catch(cause){if(!disposed&&cause.name!=='AbortError')setError(cause.message);}
@@ -131,7 +132,7 @@ export default function PlayoffBracketEditor() {
   }
   const slots=matches.filter(match=>match.round===1&&['upper','lower'].includes(match.bracket));
   const assigned=slots.reduce((sum,match)=>sum+Number(Boolean(match.team1Id))+Number(Boolean(match.team2Id)),0);
-  const ready=Boolean(bracket)&&assigned===teams.length&&teams.length>0&&bracket.grandFinals.every(match=>[3,5].includes(playoffFormat(match)));
+  const ready=Boolean(bracket)&&assigned===teams.length&&teams.length>0&&bracket.grandFinals.every(match=>finalFormats.includes(playoffFormat(match)));
   return <div className="playoff-bracket-editor">
     <div className="playoff-editor-toolbar"><div><button type="button" className="ui-button-primary" disabled={saving||!dirty||!ready||Boolean(selected)} onClick={save}>{saving?'Saving…':data?.playoffBracket?'Save bracket':'Publish bracket'}</button>
       <button type="button" disabled={saving} onClick={()=>{setMessage('');setAttempt(n=>n+1);}}>Reload latest bracket</button></div>

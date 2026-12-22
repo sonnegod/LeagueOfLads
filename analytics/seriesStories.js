@@ -1,3 +1,5 @@
+import {finalFormats} from '../shared/fixtureFormats.js';
+
 // A bracket link, not the current score, identifies the series format. A BO5
 // standing at 2-1 must not be mistaken for a completed BO3.
 export function bracketSeriesFormats(raw) {
@@ -11,7 +13,7 @@ export function bracketSeriesFormats(raw) {
       if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(team1) || team1 <= 0
         || !Number.isSafeInteger(team2) || team2 <= 0 || team1 === team2) continue;
       const bestOf = node.bestOf === undefined ? fallback : Number(node.bestOf);
-      if (![3, 5].includes(bestOf)) continue;
+      if (!finalFormats.includes(bestOf)) continue;
       if (result.has(id)) { result.set(id, null); continue; }
       result.set(id, { bestOf, team1, team2, roundLabel: key === 'grandFinals' ? label : `${label} round ${node.round ?? round.round ?? 1}` });
     }
@@ -20,7 +22,7 @@ export function bracketSeriesFormats(raw) {
 }
 
 export function verifiedSeriesOutcome(series, games) {
-  if (![3, 5].includes(series.BestOf) || games.length !== series.SourceMatchCount || !games.length
+  if (!finalFormats.includes(series.BestOf) || games.length !== series.SourceMatchCount || !games.length
     || games.length > series.BestOf || games.some(g => g.Stage !== 'playoff' || !g.StartedAtUtc
       || ![series.Team1Id, series.Team2Id].includes(g.WinnerTeamId))) return null;
   const ordered = [...games].sort((a, b) => a.StartedAtUtc.localeCompare(b.StartedAtUtc));

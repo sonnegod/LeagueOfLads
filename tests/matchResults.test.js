@@ -11,6 +11,7 @@ import {verifiedFixtureGames} from '../betting/engine.js';
 import {reserveOpenDotaRequest,fetchOpenDota} from '../config/openDotaClient.js';
 import {groupLiveSeries} from '../config/liveSeries.js';
 import {ScheduleStore} from '../betting/scheduleStore.js';
+import {reconcilePlayoffMatchups} from '../config/playoffMatchupRepair.js';
 import {historicalSourceFingerprint} from '../betting/historicalPricing.js';
 import express from 'express';
 import {createAdminMatchRouter} from '../routes/adminMatchRoutes.js';
@@ -366,6 +367,44 @@ test('BO3 brackets do not advance on game one, and grand finals require a separa
     advanceCompletedPlayoffSeries(f.db,100);
   }finally{f.close();}
 });
+test('a plain scheduling post pairs a live playoff game with its BO3 fixture and bracket match',()=>{
+  const f=fixture();try {
+    f.db.exec('INSERT INTO LeagueStageBoundaries VALUES(100,1,2)');
+    f.db.prepare('INSERT INTO PlayoffBracket VALUES(100,?)').run(JSON.stringify({
+      upperBracket:[{matches:[{id:'ub',team1Id:1001,team2Id:1002}]}],lowerBracket:[],grandFinals:[]}));
+    const message={messageId:'123',channelId:'1',authoredAt:'2026-11-07T15:00:00Z',content:'1001 vs 1002 2026-11-08 8pm'};
+    const posted=new Date('2026-11-07T15:01:00Z');
+    assert.equal(f.schedules.ingest({...message,content:message.content+' BO5'},1,posted).issue,'invalid_series_format');
+    const post=f.schedules.ingest(message,1,posted);
+    assert.equal(post.status,'parsed');
+    assert.equal(f.schedules.get(post.eventId).ScheduledStartUtc,start.toISOString());
+    observeLeagueMatches(f.db,100,[{MatchId:3,RadiantTeamId:1002,DireTeamId:1001,GameDuration:0}],start);
+    const fixture=f.schedules.get(post.eventId);
+    assert.ok(fixture.SeriesId);
+    assert.deepEqual(f.db.prepare('SELECT Stage,BestOf,FormatSource,BracketMatchId,EventId FROM SeriesInfo JOIN SeriesLifecycle USING(SeriesId) WHERE SeriesId=?').get(fixture.SeriesId),
+      {Stage:'p',BestOf:3,FormatSource:'fixture',BracketMatchId:'ub',EventId:post.eventId});
+  }finally{f.close();}
+});
+test('an explicit BO7 final overrides the seeded format and needs four wins before the bracket records it',()=>{
+  const f=fixture();try {
+    f.db.exec('INSERT INTO LeagueStageBoundaries VALUES(100,1,2)');
+    f.db.prepare('INSERT INTO PlayoffBracket VALUES(100,?)').run(JSON.stringify({
+      upperBracket:[],lowerBracket:[],grandFinals:[{id:'gf',bracket:'grand',team1Id:1001,team2Id:1002,bestOf:3}]}));
+    const post=f.schedules.ingest({messageId:'123',channelId:'1',authoredAt:'2026-11-07T15:00:00Z',
+      content:'1001 vs 1002 2026-11-08 8pm grand final BO7'},1,new Date('2026-11-07T15:01:00Z'));
+    assert.equal(post.status,'parsed');
+    for(let i=0;i<4;i++) {
+      const now=new Date(+start+i*3600000),id=3+i;
+      observeLeagueMatches(f.db,100,[{MatchId:id,RadiantTeamId:1001,DireTeamId:1002,GameDuration:0}],now);
+      const tracked=f.db.prepare('SELECT * FROM TrackedLeagueMatches WHERE MatchId=?').get(id);
+      assert.equal(tracked.EventId,post.eventId);
+      importLeagueMatch(f.db,payload(id,{offset:i*3600}),tracked,now);
+      const final=JSON.parse(f.db.prepare('SELECT PlayoffStructure FROM PlayoffBracket').get().PlayoffStructure).grandFinals[0];
+      if(i<3)assert.equal(final.seriesId,undefined);
+      else assert.deepEqual([final.seriesId,final.bestOf,final.team1Score],[tracked.SeriesId,7,4]);
+    }
+  }finally{f.close();}
+});
 test('a regular-season fixture cannot classify a live playoff result as a group series',()=>{
   const f=fixture();try {
     f.db.exec('INSERT INTO LeagueStageBoundaries VALUES(100,1,2)');
@@ -423,6 +462,72 @@ test('repairing a previously misclassified playoff series advances the bracket u
   }finally{f.close();}
 });
 
+for(const stage of ['g','p'])test(`startup corrects a live ${stage} BO2 fixture before the next game and advances only after a BO3 clinch`,()=>{
+  const f=fixture();try {
+    const event=f.schedules.save(1,{team1Key:12,team2Key:11,stage:'regular',bestOf:2,scheduledStartUtc:start.toISOString()});
+    const bracket={upperBracket:[{matches:[{id:'ub',team1Id:1002,team2Id:1001,winnerTo:'final'}]}],lowerBracket:[],grandFinals:[{id:'final'}]};
+    f.db.prepare('INSERT INTO PlayoffBracket VALUES(100,?)').run(JSON.stringify(bracket));
+    observeLeagueMatches(f.db,100,[{MatchId:3,RadiantTeamId:1001,DireTeamId:1002,GameDuration:0}],start);
+    const id=f.schedules.get(event.EventId).SeriesId;
+    f.db.prepare('UPDATE SeriesInfo SET Stage=? WHERE SeriesId=?').run(stage,id);
+    f.db.exec('INSERT INTO LeagueStageBoundaries VALUES(100,1,2)');
+    const check=()=>reconcilePlayoffMatchups(f.db,f.schedules,start);
+    assert.deepEqual(check(),{repaired:[{seriesId:id,eventId:event.EventId,matchId:'ub'}],skipped:[]});
+    const current=f.schedules.get(event.EventId);
+    assert.deepEqual([current.Stage,current.BestOf,current.SeriesId,current.Revision,current.Status],['playoff',3,id,2,'started']);
+    assert.deepEqual(f.db.prepare('SELECT Stage,EventId FROM TrackedLeagueMatches').get(),{Stage:'p',EventId:event.EventId});
+    assert.deepEqual(f.db.prepare('SELECT BestOf,BracketMatchId,Status FROM SeriesLifecycle').get(),{BestOf:3,BracketMatchId:'ub',Status:'in_progress'});
+    assert.deepEqual(check(),{repaired:[],skipped:[]});
+    assert.equal(f.db.prepare('SELECT COUNT(*) n FROM ScheduleEventRevisions').get().n,2);
+    for(let i=0;i<3;i++) {
+      const now=new Date(+start+i*3600000),swap=i===1;
+      if(i)observeLeagueMatches(f.db,100,[{MatchId:3+i,RadiantTeamId:swap?1002:1001,DireTeamId:swap?1001:1002,GameDuration:0}],now);
+      const job=f.db.prepare('SELECT * FROM TrackedLeagueMatches WHERE MatchId=?').get(3+i);
+      assert.equal(job.SeriesId,id);
+      importLeagueMatch(f.db,payload(3+i,{offset:i*3600,swap}),job,now);
+      const saved=JSON.parse(f.db.prepare('SELECT PlayoffStructure FROM PlayoffBracket').get().PlayoffStructure);
+      assert.equal(saved.grandFinals[0].team1Id,i===2?1001:undefined);
+    }
+  }finally{f.close();}
+});
+test('startup reopens a 1–1 BO2 and reconnects the same-day fixture even if pairing originally ignored it',()=>{
+  const f=fixture();try {
+    const {seriesId}=importLeagueMatch(f.db,payload(3),queued(f,3),start);
+    importLeagueMatch(f.db,payload(4,{swap:true,offset:3600}),queued(f,4,{swap:true,offset:3600}),new Date(+start+3600000));
+    const event=f.schedules.save(1,{team1Key:11,team2Key:12,stage:'regular',bestOf:2,scheduledStartUtc:start.toISOString()});
+    assert.equal(event.SeriesId,null);
+    assert.equal(f.db.prepare('SELECT Status FROM SeriesLifecycle').get().Status,'completed');
+    f.db.exec('INSERT INTO LeagueStageBoundaries VALUES(100,1,2)');
+    f.db.prepare('INSERT INTO PlayoffBracket VALUES(100,?)').run(JSON.stringify({
+      upperBracket:[],lowerBracket:[{matches:[{id:'lb',team1Id:1001,team2Id:1002}]}],grandFinals:[]}));
+    const report=reconcilePlayoffMatchups(f.db,f.schedules,new Date(+start+7200000));
+    assert.deepEqual(report,{repaired:[{seriesId,eventId:event.EventId,matchId:'lb'}],skipped:[]});
+    assert.deepEqual(f.db.prepare('SELECT Team1Wins,Team2Wins,Status FROM SeriesLifecycle').get(),
+      {Team1Wins:1,Team2Wins:1,Status:'in_progress'});
+    assert.equal(f.schedules.get(event.EventId).Status,'started');
+  }finally{f.close();}
+});
+test('startup repairs only verified playoff fixtures and rolls back a conflicting score',()=>{
+  const f=fixture();try {
+    const event=f.schedules.save(1,{team1Key:11,team2Key:12,stage:'regular',bestOf:2,scheduledStartUtc:start.toISOString()});
+    const {seriesId}=importLeagueMatch(f.db,payload(3),queued(f,3),start);
+    const bracket={upperBracket:[{matches:[{id:'ub',team1Id:1001,team2Id:1002,team2Score:1}]}],lowerBracket:[],grandFinals:[]};
+    f.db.prepare('INSERT INTO PlayoffBracket VALUES(100,?)').run(JSON.stringify(bracket));
+    f.db.exec('INSERT INTO LeagueStageBoundaries VALUES(100,3,4)');
+    const check=()=>reconcilePlayoffMatchups(f.db,f.schedules,start);
+    assert.deepEqual(check(),{repaired:[],skipped:[]});
+    f.db.exec('UPDATE LeagueStageBoundaries SET GroupEndMatchId=1,TieBreakerEndMatchId=2');
+    assert.match(check().skipped[0].reason,/disagree/);
+    assert.equal(f.schedules.get(event.EventId).Revision,1);
+    assert.equal(f.db.prepare('SELECT BestOf FROM SeriesLifecycle').get().BestOf,2);
+    bracket.upperBracket[0].matches[0].team2Score=0;
+    f.db.prepare('UPDATE PlayoffBracket SET PlayoffStructure=?').run(JSON.stringify(bracket));
+    repairPlayoffSeriesStage(f.db,seriesId,start);
+    assert.equal(check().repaired[0].eventId,event.EventId);
+    assert.equal(f.schedules.get(event.EventId).BestOf,3);
+    assert.equal(f.db.prepare('SELECT Team1Wins FROM SeriesLifecycle').get().Team1Wins,1);
+  }finally{f.close();}
+});
 test('a saved BO2 classification is repaired before the next playoff game is paired',()=>{
   const f=fixture();try {
     const event=f.schedules.save(1,{team1Key:11,team2Key:12,stage:'regular',bestOf:2,scheduledStartUtc:start.toISOString()});
@@ -637,12 +742,12 @@ test('unscheduled games spanning midnight retain their in-progress series and sn
     assert.equal(f.db.prepare('SELECT COUNT(*) n FROM LiveMatchSnapshots').get().n,1);
   }finally{f.close();}
 });
-test('BO1 fixture migration preserves IDs, revision history, triggers and the autoincrement sequence',()=>{
+for(const prior of ['2,3,5','1,2,3,5'])test(`fixture migration from ${prior} preserves IDs, revision history, triggers and the autoincrement sequence`,()=>{
   const f=fixture();try {
     const event=f.schedules.save(1,{team1Key:11,team2Key:12,stage:'regular',bestOf:2,scheduledStartUtc:start.toISOString()});
     const before=f.db.prepare('SELECT * FROM ScheduledEvents').all(),revisions=f.db.prepare('SELECT * FROM ScheduleEventRevisions').all();
     const sql=f.db.prepare("SELECT sql FROM sqlite_master WHERE name='ScheduledEvents'").get().sql;
-    f.db.exec(sql.replace('ScheduledEvents','ScheduledEvents_old').replace('IN (1,2,3,5)','IN (2,3,5)'));
+    f.db.exec(sql.replace('ScheduledEvents','ScheduledEvents_old').replace('IN (1,2,3,5,7,9)',`IN (${prior})`));
     f.db.exec('INSERT INTO ScheduledEvents_old SELECT * FROM ScheduledEvents;DROP TABLE ScheduledEvents;ALTER TABLE ScheduledEvents_old RENAME TO ScheduledEvents;');
     f.db.exec("UPDATE sqlite_sequence SET seq=99 WHERE name='ScheduledEvents';CREATE TABLE FixtureTouch(EventId INTEGER);CREATE TRIGGER KeepFixtureTrigger AFTER UPDATE ON ScheduledEvents BEGIN INSERT INTO FixtureTouch VALUES(NEW.EventId);END;");
     const migrated=new ScheduleStore(f.db);
@@ -652,7 +757,8 @@ test('BO1 fixture migration preserves IDs, revision history, triggers and the au
     assert.equal(one.EventId,100);assert.equal(one.BestOf,1);
     f.db.prepare('UPDATE ScheduledEvents SET Revision=Revision+1 WHERE EventId=?').run(event.EventId);
     assert.equal(f.db.prepare('SELECT EventId FROM FixtureTouch').get().EventId,event.EventId);
-    new ScheduleStore(f.db);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM ScheduledEvents').get().n,2);
+    migrated.save(1,{team1Key:11,team2Key:12,stage:'playoff',bestOf:7,scheduledStartUtc:start.toISOString()});
+    new ScheduleStore(f.db);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM ScheduledEvents').get().n,3);
   }finally{f.close();}
 });
 test('admin import settings require authorization, reject stale edits, and queue manual work without opening automation',async()=>{

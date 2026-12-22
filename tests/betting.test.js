@@ -73,6 +73,9 @@ test('Discord falls back to one clear weekday for unverifiable dates while prese
   assert.equal(parse('weds Thurs 9 est').error,'conflicting_dates');
   assert.equal(parse('2/30 9 est').error,'invalid_date');
   assert.equal(parse('weds').error,'missing_time');
+  assert.equal(parse('weds best of 3').error,'missing_time');
+  assert.equal(parse('weds 9 best of 3').scheduledStartUtc,'2026-10-22T01:00:00.000Z');
+  assert.equal(parse('weds 9pm BO3 or BO5').error,'conflicting_series_formats');
   assert.equal(parse('weds 9pm or 10pm').error,'conflicting_times');
   assert.equal(parse('last weds 9 est').error,'retrospective_post');
   assert.equal(parse('Sun 2026-11-01 1 AM','2026-10-31T12:00:00Z').error,'ambiguous_dst_time');
@@ -125,10 +128,10 @@ test('authoritative numeric timestamps keep invalid dates, DST, retrospective an
   assert.ok(parse('10/25/2026 8:00 PM or 10/25/2026 9:00 PM').error);
 });
 
-test('BO1/BO2/BO3/BO5 score distributions are coherent and wager prices remain anchored',()=>{
-  for(const bestOf of [1,2,3,5]) {
+test('scheduled score distributions are coherent and wager prices remain anchored',()=>{
+  for(const bestOf of [1,2,3,5,7,9]) {
     const scores=seriesDistribution(.6,bestOf);assert.ok(Math.abs(scores.reduce((s,p)=>s+p.probability,0)-1)<1e-12);
-    assert.equal(scores.length,bestOf===1?2:bestOf===2?3:bestOf===3?4:6);
+    assert.equal(scores.length,bestOf+1);
   }
   assert.ok(Math.abs(seriesDistribution(.7,1).find(score=>score.a>score.b).probability-.7)<1e-12);
   assert.ok(seriesDistribution(.7,3).filter(score=>score.a>score.b).reduce((sum,score)=>sum+score.probability,0)>.7);
@@ -416,12 +419,12 @@ test('future fixtures enter the pricing window without requiring changed analyti
   }finally{f.close();}
 });
 
-test('BO3 and BO5 settle only after the verified clincher and reject extra games after it',()=>{
-  for(const bestOf of [3,5]) {
+test('playoff series settle only after the verified clincher and reject extra games after it',()=>{
+  for(const bestOf of [3,5,7,9]) {
     const f=engineFixture();try {
       const event=f.schedules.save(1,{team1Key:11,team2Key:12,stage:'playoff',bestOf,scheduledStartUtc:'2026-10-17T01:00:00Z'},null,now);
       runBetting({...f,now,simulations:50});
-      const q=f.betting.prepare("SELECT s.SelectionId,m.MarketId,m.QuoteVersion FROM BettingSelections s JOIN BettingMarkets m ON m.MarketId=s.MarketId WHERE m.MarketType='exact_score' AND OutcomeKey=?").get(bestOf===3?'2-0':'3-0');
+      const q=f.betting.prepare("SELECT s.SelectionId,m.MarketId,m.QuoteVersion FROM BettingSelections s JOIN BettingMarkets m ON m.MarketId=s.MarketId WHERE m.MarketType='exact_score' AND OutcomeKey=?").get(Math.ceil(bestOf/2)+'-0');
       const ticket=f.book.accept('99',{seasonId:1,stake:100,requestKey:`postseason_${bestOf}`,legs:[{selectionId:q.SelectionId,quoteVersion:q.QuoteVersion}]});
       f.league.exec("INSERT INTO SeriesInfo VALUES(900,1011111,1022222,100,'p');");
       const updated=f.schedules.save(1,{eventId:event.EventId,revision:1,team1Key:11,team2Key:12,stage:'playoff',bestOf,scheduledStartUtc:event.ScheduledStartUtc,seriesId:900},null,now);
