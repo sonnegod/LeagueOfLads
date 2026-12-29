@@ -59,6 +59,31 @@ test('homepage survey links include only current response windows and sort by cl
   assert.deepEqual(readOpenSurveyLinks(db,new Date('2026-12-18T01:00:00Z')),[]);
 });
 
+test('deleting an open survey removes only its ballots and public link and records the deletion',t=>{
+  const {db,store} = fixture(t);
+  const deleted = store.create(activeSurvey,now), kept = store.create({...activeSurvey,title:'Still open'},now);
+  for (const survey of [deleted,kept]) store.submit(survey.id,account(11),ballot,now);
+  const audit = [];
+  const admin = createSurveyStore(db,{secret:'test',audit:(...args)=>audit.push(args)});
+  assert.throws(()=>admin.deleteOpenSurvey(deleted.id,new Date(Date.parse(deleted.opensAt)-1)),{status:409});
+  assert.throws(()=>admin.deleteOpenSurvey(deleted.id,new Date(deleted.closesAt)),{status:409});
+  assert.deepEqual(admin.deleteOpenSurvey(deleted.id,now),{id:deleted.id,deletedResponses:1});
+  assert.deepEqual(audit,[['Survey Deleted',`Deleted survey ${deleted.id} and 1 response(s)`]]);
+  assert.deepEqual(readOpenSurveyLinks(db,now).map(s=>s.id),[kept.id]);
+  assert.deepEqual(store.list(now).map(s=>s.id),[kept.id]);
+  assert.deepEqual(db.prepare('SELECT SurveyId FROM SurveyResponses').pluck().all(),[kept.id]);
+  assert.throws(()=>admin.deleteOpenSurvey(deleted.id,now),{status:404});
+});
+
+test('a failed deletion audit rolls back both survey and response removal',t=>{
+  const {db,store} = fixture(t);
+  const {id} = store.create(activeSurvey,now);
+  store.submit(id,account(11),ballot,now);
+  const admin = createSurveyStore(db,{secret:'test',audit:()=>{throw new Error('Audit unavailable');}});
+  assert.throws(()=>admin.deleteOpenSurvey(id,now),/Audit unavailable/);
+  assert.equal(store.results(id,null,now).total,1);
+});
+
 test('anonymous ranked responses enforce the period, unique ballots, eligibility and ties without exposing names',t=>{
   const {db,store} = fixture(t);
   const {id} = store.create(activeSurvey,now);
@@ -147,4 +172,14 @@ test('public survey links accept guest answers with a scoped cookie and admin re
   const result = await (await fetch(`${base}/admin/surveys/${survey.id}/responses`,{headers:{'test-admin':'yes'}})).json();
   assert.equal(result.total,1);
   assert.equal(result.responses[0].name,null);
+  const adminUrl = `${base}/admin/surveys/${survey.id}`;
+  assert.equal((await fetch(`${base}/surveys/${survey.id}`,{method:'DELETE'})).status,404);
+  assert.equal((await fetch(adminUrl,{method:'DELETE'})).status,403);
+  const headers = {'test-admin':'yes'};
+  const deleted = await fetch(adminUrl,{method:'DELETE',headers});
+  assert.equal(deleted.status,200);
+  assert.deepEqual(await deleted.json(),{id:survey.id,deletedResponses:1});
+  assert.equal((await fetch(`${base}/surveys/${survey.id}`)).status,404);
+  assert.equal((await submit({cookie:cookie.split(';')[0]})).status,404);
+  assert.equal((await fetch(`${adminUrl}/responses`,{headers})).status,404);
 });

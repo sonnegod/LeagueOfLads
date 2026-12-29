@@ -139,6 +139,16 @@ export function createSurveyStore(db,{secret,audit=()=>{}}) {
     return {...metadata(row,now),questions:JSON.parse(row.QuestionsJson),players:JSON.parse(row.PlayersJson)};
   }
 
+  function deleteOpenSurvey(id,now=new Date()) {
+    return db.transaction(() => {
+      if (metadata(get(id),now).status !== 'open') fail('Only open surveys can be deleted.',409);
+      const {changes} = db.prepare('DELETE FROM SurveyResponses WHERE SurveyId=?').run(id);
+      db.prepare('DELETE FROM Surveys WHERE SurveyId=?').run(id);
+      audit('Survey Deleted',`Deleted survey ${id} and ${changes} response(s)`);
+      return {id,deletedResponses:changes};
+    }).immediate();
+  }
+
   function view(id,voter,now=new Date()) {
     const row = get(id), survey = metadata(row,now), key = voterKey(id,voter);
     const hasResponded = Boolean(key && submitted.get(id,key));
@@ -202,5 +212,5 @@ export function createSurveyStore(db,{secret,audit=()=>{}}) {
       responses:rows.slice(0,PAGE_SIZE).map(row=>({id:row.ResponseId,name:row.RespondentName,submittedAt:row.SubmittedAtUtc,answers:JSON.parse(row.AnswersJson)}))};
   }
 
-  return {candidates,create,list,detail,view,submit,results};
+  return {candidates,create,list,detail,deleteOpenSurvey,view,submit,results};
 }

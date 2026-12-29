@@ -38,6 +38,7 @@ export function createSurveyRoutes({store,now=()=>new Date()}) {
   adminRoutes.get('/players',endpoint((_req,res)=>res.json(store.candidates())));
   adminRoutes.post('/',endpoint((req,res)=>res.status(201).json({survey:store.create(req.body||{},now())})));
   adminRoutes.get('/:surveyId',endpoint((req,res)=>res.json({survey:store.detail(req.params.surveyId,now())})));
+  adminRoutes.delete('/:surveyId',endpoint((req,res)=>res.json(store.deleteOpenSurvey(req.params.surveyId,now()))));
   adminRoutes.get('/:surveyId/responses',endpoint((req,res)=>{
     const {before} = req.query;
     if (before !== undefined && (!/^\d+$/.test(String(before)) || !Number.isSafeInteger(Number(before)) || Number(before) < 1)) {

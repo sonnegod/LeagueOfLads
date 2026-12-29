@@ -11,8 +11,19 @@ const newSurvey = () => ({title:'',opensAt:'',closesAt:'',requireSignIn:true,ano
 const statusLabel = {upcoming:'Scheduled',open:'Open',closed:'Closed'};
 const responseCount = count => `${count} ${count===1?'response':'responses'}`;
 
-function SurveyList({surveys,onPreview}) {
+function SurveyList({surveys,onPreview,onDeleted}) {
   const [notice,setNotice] = useState('');
+  const [deleting,setDeleting] = useState(null),[error,setError] = useState('');
+  async function deleteSurvey(survey) {
+    if (deleting || !window.confirm(`Permanently delete “${survey.title}” and all its responses? The survey link will stop working. This cannot be undone.`)) return;
+    setDeleting(survey.id);setNotice('');setError('');
+    try {
+      const {deletedResponses} = await surveyRequest(`${endpoint}/${survey.id}`,{method:'DELETE'});
+      onDeleted(survey.id);
+      setNotice(`Deleted “${survey.title}” and ${responseCount(deletedResponses)}.`);
+    } catch (err) {setError(err.message);}
+    finally {setDeleting(null);}
+  }
   async function copyLink(id) {
     try {
       await navigator.clipboard.writeText(new URL(`/surveys/${id}`,window.location.origin).href);
@@ -21,6 +32,7 @@ function SurveyList({surveys,onPreview}) {
   }
   return <section className="ui-panel survey-panel">
     <h2>Saved surveys</h2>
+    {error&&<p className="survey-error" role="alert">{error}</p>}
     {notice&&<p className="survey-feedback" role="status">{notice}</p>}
     {!surveys.length?<p>No surveys yet.</p>:<ul className="survey-list">{surveys.map(survey=><li key={survey.id}>
       <div><strong>{survey.title}</strong><small>{statusLabel[survey.status]} · {responseCount(survey.responseCount)}</small>
@@ -29,6 +41,8 @@ function SurveyList({surveys,onPreview}) {
         <button type="button" onClick={()=>onPreview(survey.id)} aria-label={`Preview ${survey.title}`}>Preview</button>
         <Link className="survey-link-button" to={`/surveys/${survey.id}`}>Open survey</Link>
         <button type="button" onClick={()=>copyLink(survey.id)} aria-label={`Copy link for ${survey.title}`}>Copy link</button>
+        {survey.status==='open'&&<button type="button" className="ui-button-danger" disabled={Boolean(deleting)}
+          onClick={()=>deleteSurvey(survey)} aria-label={`Delete ${survey.title}`}>{deleting===survey.id?'Deleting…':'Delete'}</button>}
       </div>
     </li>)}</ul>}
   </section>;
@@ -59,13 +73,23 @@ export default function AdminSurveys() {
     setError('');
     if (draft.questions.some(question=>!question.prompt.trim())) {setError('Enter a prompt for each question before previewing.');return;}
     if (missingPlayers) return;
-    setPreview({...draft,title:draft.title.trim()||'Untitled survey',players:hasPlayerQuestion?playerPool.players:[],version:nextPreview.current++});
+    setPreview({...draft,title:draft.title.trim()||'Untitled survey',players:hasPlayerQuestion?playerPool.players:[],version:++nextPreview.current});
   }
 
   async function previewSaved(id) {
+    const version = ++nextPreview.current;
     setError('');
-    try {setPreview({...((await surveyRequest(`${endpoint}/${id}`)).survey),version:nextPreview.current++});}
-    catch (err) {setError(err.message);}
+    try {
+      const {survey} = await surveyRequest(`${endpoint}/${id}`);
+      if (version===nextPreview.current) setPreview({...survey,version});
+    } catch (err) {if (version===nextPreview.current) setError(err.message);}
+  }
+
+  function removeDeletedSurvey(id) {
+    nextPreview.current++;
+    setSurveys(current=>current.filter(survey=>survey.id!==id));
+    setPreview(current=>current?.id===id?null:current);
+    setNotice('');
   }
 
   async function save(event) {
@@ -139,7 +163,7 @@ export default function AdminSurveys() {
       <p className="survey-meta">{preview.requireSignIn?'Steam sign-in required · ':''}{preview.anonymous?'Anonymous responses':'Named responses'} · Test responses are discarded</p>
       <SurveyForm key={preview.version} survey={preview} signedIn={preview.requireSignIn} preview/>
     </section>}
-    {surveys ? <SurveyList surveys={surveys} onPreview={previewSaved}/> : !error&&<p role="status">Loading surveys…</p>}
+    {surveys ? <SurveyList surveys={surveys} onPreview={previewSaved} onDeleted={removeDeletedSurvey}/> : !error&&<p role="status">Loading surveys…</p>}
   </div>;
 }
 
@@ -147,7 +171,7 @@ export function AdminSurveyResponses() {
   const [surveys,setSurveys] = useState(null),[selection,setSelection] = useState(''),[before,setBefore] = useState(null);
   const [result,setResult] = useState(null),[listError,setListError] = useState(''),[resultError,setResultError] = useState('');
   const [revision,refresh] = useState(0);
-  const id = selection || surveys?.[0]?.id;
+  const id = surveys?.find(survey=>survey.id===selection)?.id ?? surveys?.[0]?.id;
   const page = result && result.survey.id===id && result.before===before ? result : null;
   useEffect(()=>{
     const controller = new AbortController();
