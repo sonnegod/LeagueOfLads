@@ -23,7 +23,7 @@ export default function Sidebar({ open, onClose }) {
         <NavLink to="/team" className={navClassName} onClick={onClose}>Teams</NavLink>
         <NavLink to="/player" className={navClassName} onClick={onClose}>Players</NavLink>
         {/*<Link to="/match">Matches</Link> removing for performance issues*/}
-        <NavLink to="/league" className={navClassName} onClick={onClose}>Leagues</NavLink>
+        <NavLink to="/league" className={navClassName} onClick={onClose}>Seasons</NavLink>
         <NavLink to="/h2h" className={navClassName} onClick={onClose}>Head to Head</NavLink>
         {(inhouses?.availability?.canManage||inhouses?.availability?.activeGameId||isInhousePublic(inhouses?.availability?.availability)||user?.isAdmin&&inhouses?.availability?.availability==='admin_testing')&& <div className="sidebar-inhouses"><NavLink to="/inhouses" className={navClassName} onClick={onClose}>Inhouses</NavLink>
           {inhouses?.availability?.canAccess && <InhouseQueueBadge />}</div>}

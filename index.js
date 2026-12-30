@@ -10,6 +10,7 @@ import './config/passport.js';
 import routes, {liveMatchUpdates, inhouseUpdates} from './routes/routes.js';
 import {startLiveMatchNotifications} from './config/liveMatchNotifications.js';
 import { siteApiHealth } from './config/siteAnalytics.js';
+import {serveTeamLogo} from './config/teamLogos.js';
 
 import cors from 'cors';
 
@@ -28,6 +29,7 @@ app.use(cors({
   origin: 'http://localhost:5173',
   credentials: true
 }));
+app.get('/api/team-logos/:teamId/:logoId.png',serveTeamLogo);
 app.use(siteApiHealth);
 
 // Session setup

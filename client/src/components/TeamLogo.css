@@ -1,0 +1,28 @@
+.team-logo-crest, .team-logo-image {
+  flex: none;
+  box-sizing: border-box;
+  width: auto;
+  height: 48px;
+  aspect-ratio: 1;
+}
+.team-logo-crest {
+  display: grid;
+  place-items: center;
+  border-radius: 22%;
+  color: var(--accent, var(--primary));
+  border: 1px solid color-mix(in srgb, currentColor 48%, transparent);
+  background: linear-gradient(140deg, color-mix(in srgb, currentColor 22%, transparent),
+    color-mix(in srgb, currentColor 8%, transparent));
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+}
+.team-logo-image {
+  aspect-ratio: 4 / 3;
+  border-radius: 6px;
+}
+.team-page-heading :is(.team-logo-image, .team-logo-crest) { height: 54px; font-size: 20px; }
+.team-page-heading .team-page-title { min-width: 0; flex: 1 1 min-content; }
+@media(max-width: 480px) {
+  :is(.team-logo-image, .team-logo-crest), .team-page-heading :is(.team-logo-image, .team-logo-crest) { height: 42px; font-size: 16px; }
+}

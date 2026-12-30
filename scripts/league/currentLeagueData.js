@@ -1,5 +1,5 @@
 import db from '../../database.js';
-import apiURL from '../../apiURL.js';
+import {rememberTeamMatches} from '../../config/teamLogos.js';
 import { startSourceLoad, finishSourceLoad, recordMatchStart } from '../../analytics/sourceMetadata.js';
 
 import dotenv from 'dotenv';
@@ -39,7 +39,7 @@ async function checkMatches(leagueId) {
   let allNewMatches = [];
 
   while (true) {
-    const url = new URL('http://api.steampowered.com/IDOTA2Match_570/GetMatchHistory/v1/');
+    const url = new URL('https://api.steampowered.com/IDOTA2Match_570/GetMatchHistory/v1/');
     url.searchParams.append('key', process.env.STEAM_API_KEY);
     url.searchParams.append('league_id', leagueId);
     url.searchParams.append('matches_requested', 100);
@@ -61,6 +61,7 @@ async function checkMatches(leagueId) {
       }
 
       // Filter out matches already in DB
+      rememberTeamMatches(leagueId,data.result.matches);
       const newMatches = data.result.matches.filter(match => !preloadedMatchDetailIds.includes(match.match_id)&&!excludedRemakes.has(match.match_id));
       if (newMatches.length === 0) {
         console.log('No new matches found in this batch.');

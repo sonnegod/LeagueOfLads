@@ -33,15 +33,15 @@ export default function RecentsPage() {
         </nav>
       </header>
       <section className="recents-panel" aria-label={showingMatches ? 'Recent Matches' : 'Recent Series'}>
-        {showingMatches ? <RecentMatchTable /> : leaguesLoading ? <div>Loading leagues...</div> : (
+        {showingMatches ? <RecentMatchTable /> : leaguesLoading ? <div>Loading seasons...</div> : (
           leagueId ? <>
             <div className="recents-league-filter">
-              <label htmlFor="recent-series-league">League</label>
+              <label htmlFor="recent-series-league">Season</label>
               <LeagueFilter id="recent-series-league" value={leagueId} onChange={setSelectedLeague}
                 leagues={leagues} includeAll={false} />
             </div>
             <CurrentLeagueSeries leagueId={leagueId} />
-          </> : <div>No leagues available.</div>
+          </> : <div>No seasons available.</div>
         )}
       </section>
     </div>

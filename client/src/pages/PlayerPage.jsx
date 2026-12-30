@@ -154,7 +154,7 @@ export default function PlayerPage() {
         !selectedTeammates || selectedTeammates.loading ? <p>Loading teammates...</p>
           : selectedTeammates.error ? <p role="alert">{selectedTeammates.error}</p>
             : selectedTeammates.rows.length === 0
-              ? <p>No teammates have played at least 5 games together{selectedLeague === 'all' ? '.' : ' in this league.'}</p>
+              ? <p>No teammates have played at least 5 games together{selectedLeague === 'all' ? '.' : ' this season.'}</p>
               : <TeammatesTable rows={selectedTeammates.rows} />
       )}
     </div>

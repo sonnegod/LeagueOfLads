@@ -70,6 +70,8 @@ fi
 # Run even after partial ingestion. Source watermarks hold unsafe markets;
 # the refresh can still settle verified results or publish a validated fallback.
 run_step "$NODE_BIN" "$PROJECT_ROOT/scripts/betting/run.js" --refresh-analytics
+# Cache team art separately so a Steam outage cannot fail results or settlement.
+"$NODE_BIN" "$PROJECT_ROOT/scripts/league/syncTeamLogos.js" --limit=45 >> "$LOG_FILE" 2>&1 || echo "Team logo refresh incomplete" >> "$LOG_FILE"
 run_step /bin/bash "$PROJECT_ROOT/scripts/db/backupDatabases.sh"
 
 echo "$(date) - Nightly jobs complete; failed steps: $FAILED_STEPS" >> "$LOG_FILE"

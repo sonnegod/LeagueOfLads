@@ -937,6 +937,25 @@ can link those rows manually in the group setup table using a team ID from a
 played match. Tiebreakers and playoffs require every preseason row to be linked
 or removed.
 
+### Team logos
+
+The Teams directory and team profiles use a local image cache in
+`db/TeamLogos.db`. It is separate from the client build and can be regenerated.
+Run `node scripts/league/syncTeamLogos.js` from the repository root with
+`STEAM_API_KEY` set to populate missing and outdated logos. Use
+`--league=20285` for a single season, `--limit=45` to cap the number of teams,
+`--missing` to retry teams without an image, or `--force` to recheck all teams.
+
+The nightly job checks up to 45 teams, starting with the active season.
+It checks active teams every seven days and historical teams every 90 days.
+The nightly Steam history import saves match sequence numbers in the cache.
+The sync checks the season, match and team ID before using the logo from the
+game. For games without a saved sequence, it checks Steam team information
+and can recover the sequence from season history when names differ.
+Each team ID uses one logo across seasons.
+Unverified or unavailable logos keep the last cached image if present, and
+otherwise show the team's initials. The browser never needs a Steam API key.
+
 The root shell wrappers remain at the project root because server cron/PM2 jobs
 may call those paths directly.
 

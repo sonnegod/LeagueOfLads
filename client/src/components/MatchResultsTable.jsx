@@ -13,7 +13,7 @@ export default function MatchResultsTable({ matches, showLeague = false, showDat
     <table className="league-series-matches">
       <thead><tr>{showDate && <th>Date</th>}
         <th>Match ID</th><th>Radiant Team</th><th>Dire Team</th>
-        {showLeague && <th>League</th>}
+        {showLeague && <th>Season</th>}
       </tr></thead>
       <tbody>
         {matches.map(match => <Fragment key={match.MatchId}>

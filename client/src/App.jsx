@@ -10,8 +10,7 @@ import HeroPage from './pages/HeroPage';
 import HeroesPage from "./pages/HeroesPage";
 import AwardsPage from './pages/AwardsPage';
 import TeamPage from './pages/TeamPage';
-import TeamsPage from './pages/TeamsPage';
-import PlayersPage from './pages/PlayersPage';
+import DirectoryPage from './pages/DirectoryPage';
 import LeaguePage from './pages/LeaguePage';
 import LeaguesPage from './pages/LeaguesPage';
 import MatchPage from './pages/MatchPage';
@@ -49,9 +48,9 @@ export default function App() {
         <Route path="/team/roster/:teamSubmissionId" element={<TeamPage />} />
         <Route path="/match/:matchId" element={<MatchPage />} />
         {import.meta.env.DEV && <Route path="/preview/skill-build" element={<Suspense fallback={<p>Loading preview…</p>}><SkillBuildPreview /></Suspense>} />}
-        <Route path="/team" element={<TeamsPage />} />
+        <Route path="/team" element={<DirectoryPage key="team" kind="team" />} />
         <Route path="/h2h" element={<HeadToHeadPage />} />
-        <Route path="/player" element={<PlayersPage />} />
+        <Route path="/player" element={<DirectoryPage key="player" kind="player" />} />
         <Route path="/league" element={<LeaguesPage />} />
         <Route path="/league/:leagueId" element={<LeaguePage />} />
         <Route path="/match" element={<MatchesPage />} />

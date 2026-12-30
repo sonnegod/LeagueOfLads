@@ -24,16 +24,16 @@ export default function LeaguesPage() {
     fetchLeagues();
   }, []);
 
-  if (loading) return <div>Loading leagues...</div>;
+  if (loading) return <div>Loading seasons...</div>;
 
   return (
     <div className="data-list-page leagues-list-page" style={{ padding: "1rem", overflowX: "auto" }}>
-      <h1>Leagues</h1>
+      <h1>Seasons</h1>
 
       <table className="responsive-data-table leagues-data-table" style={{ width: "100%", minWidth: "800px", borderCollapse: "collapse" }}>
         <thead>
           <tr>
-            <th style={thStyle}>League</th>
+            <th style={thStyle}>Season</th>
             <th style={thStyle}>Last Match</th>
             <th style={thStyle}>Winner</th>
           </tr>
@@ -41,7 +41,7 @@ export default function LeaguesPage() {
         <tbody>
           {leaguesData.map(league => (
             <tr key={league.LeagueId}>
-              <td data-label="League" style={tdStyle}>
+              <td data-label="Season" style={tdStyle}>
                 <Link to={`/league/${league.LeagueId}`}>{league.LeagueName}</Link>
               </td>
               <td data-label="Last match" style={tdStyle}>

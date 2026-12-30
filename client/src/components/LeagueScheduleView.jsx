@@ -36,7 +36,7 @@ export default function LeagueScheduleView({ plan, onEdit, onRemove, busy = fals
       </select></label>
     </div>}
     {!matchups.length && <p role="status">{plan.matchups.length
-      ? 'No matchups match these filters.' : 'No suggested matchups have been published for this league.'}</p>}
+      ? 'No matchups match these filters.' : 'No suggested matchups have been published for this season.'}</p>}
     {teamView&&<p className="schedule-team-caption"><strong>{selectedTeam.TeamName}</strong> · Opponents by window</p>}
     <div className={`schedule-windows${teamView?' schedule-windows--team':''}`}>
     {plan.windows.map(window => {

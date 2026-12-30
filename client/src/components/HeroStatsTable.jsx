@@ -14,7 +14,7 @@ const columns = [
   { key: 'GPM', label: 'GPM' },
   { key: 'XPM', label: 'XPM' },
   { key: 'Winner', label: 'Win' },
-  { key: 'LeagueName', label: 'League Name' },
+  { key: 'LeagueName', label: 'Season' },
 ];
 
 export default function HeroStatsTable({ data }) {

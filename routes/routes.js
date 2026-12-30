@@ -10,6 +10,8 @@ import { createSiteAnalyticsRouter } from './siteAnalyticsRoutes.js';
 import { excludedVisitor } from '../config/siteAnalytics.js';
 
 import db from '../database.js';
+import { playerCards, playerSeasonTeams, teamCards } from '../config/directoryStats.js';
+import { teamLogoId, withTeamLogos } from '../config/teamLogos.js';
 import dbBet from '../databaseBet.js';
 import dbPublic from '../databasePublic.js';
 import DraftGodStore from '../config/draftGodStore.js';
@@ -1720,7 +1722,9 @@ router.get('/players', async (req, res) => {
   const { leagueId } = req.query;
 
   try {
-    const player = await db.getAllPlayers(leagueId);
+    const player = req.query.cards==='1'
+      ? db.playerAwards.withChampionships(playerCards(db.db,leagueId))
+      : await db.getAllPlayers(leagueId);
     if (!player) return res.status(404).json({ error: 'Player not found' });
 
     res.json(player);
@@ -1819,7 +1823,9 @@ router.get('/players/:playerId/details', async (req, res) => {
   const { leagueId } = req.query;
 
   try {
-    const player = await db.getPlayerDetails(playerId,leagueId);
+    const player = req.query.view==='teams' && leagueId && leagueId!=='all'
+      ? playerSeasonTeams(db.db,playerId,leagueId)
+      : await db.getPlayerDetails(playerId,leagueId);
 
     if (!player) return res.status(404).json({ error: 'Player not found' });
 
@@ -1871,7 +1877,7 @@ router.get('/teams', async (req, res) => {
 
 
   try {
-    const teams = await db.getAllTeams(leagueId);
+    const teams = req.query.cards==='1' ? withTeamLogos(teamCards(db.db,leagueId)) : await db.getAllTeams(leagueId);
 
     if (!teams) return res.status(404).json({ error: 'Team not found' });
     
@@ -1977,6 +1983,7 @@ router.get('/teams/:teamId', async (req, res) => {
     
     res.json({
       teamName,
+      logoId: teamLogoId(teamId),
       teamMatches,
       teamSeries,
       teamLeagues,
@@ -2092,6 +2099,10 @@ router.get('/teams/:teamId/players', async (req, res) => {
       })
     );
 
+    if (req.query.view === 'roster') {
+      const roster = db.seasons.rosters.forTeam(Number(teamId), leagueId || 'all');
+      return res.json({ roster, players: heroesWithPlayers });
+    }
     res.json(heroesWithPlayers);
 
   } catch (err) {

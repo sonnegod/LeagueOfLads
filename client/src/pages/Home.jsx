@@ -157,10 +157,10 @@ export default function Home() {
       showHeading={Boolean(home.activeLeagueId)} heading={home.leagueName}
       headerActions={home.activeLeagueId && showSurveys ? <SurveyLinks surveys={openSurveys} inline /> : null} />
       : <div className="home-offseason-empty">
-        <h2>{home.signup ? 'The next league is taking shape' : 'No active league yet'}</h2>
-        <p>{home.signup ? 'League details will appear here once the season is ready.'
-          : 'Explore previous seasons while we wait for the next league.'}</p>
-        <Link to="/league">Browse leagues</Link>
+        <h2>{home.signup ? 'The next season is taking shape' : 'No active season yet'}</h2>
+        <p>{home.signup ? 'Season details will appear here when available.'
+          : 'Explore previous seasons while we wait for the next one.'}</p>
+        <Link to="/league">Browse seasons</Link>
       </div>}
   </div>;
 }

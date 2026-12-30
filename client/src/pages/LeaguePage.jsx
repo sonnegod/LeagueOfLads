@@ -58,8 +58,8 @@ export default function LeaguePage({
       setError('');
       try {
         const res = await fetch(`/api/leagues/${leagueId}`, { signal: controller.signal });
-        if (!res.ok) throw new Error(res.status === 404 ? 'League not found.'
-          : 'Unable to load this league. Please try again.');
+        if (!res.ok) throw new Error(res.status === 404 ? 'Season not found.'
+          : 'Unable to load this season. Please try again.');
         const data = await res.json();
         if (controller.signal.aborted) return;
 
@@ -72,7 +72,7 @@ export default function LeaguePage({
         if (!controller.signal.aborted) {
           console.error(err);
           setLeague(null);
-          setError(err.message || 'Unable to load this league. Please try again.');
+          setError(err.message || 'Unable to load this season. Please try again.');
         }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
@@ -125,7 +125,7 @@ export default function LeaguePage({
     {title && <LeagueHeader title={title} actions={headerActions} />}
     {error ? <div role="alert"><p>{error}</p>
       <button type="button" onClick={() => setLoadAttempt(attempt => attempt + 1)}>Retry</button></div>
-      : <div>{loading ? 'Loading league...' : 'League not found.'}</div>}
+      : <div>{loading ? 'Loading season...' : 'Season not found.'}</div>}
   </>;
 
   const { league, matchesWithPlayers, players, heroesWithPlayers, teams } = data;

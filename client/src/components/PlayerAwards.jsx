@@ -118,7 +118,7 @@ export default function PlayerAwards({ awards, criteria, loading, error, onRetry
       <button type="button" onClick={onRetry}>Retry</button></div>
       : filtered.length ? <div className="player-awards-grid">{filtered.map(award => <AwardCard key={award.id} award={award} />)}</div>
         : <p className="player-awards-empty">{category === 'career' && selectedLeague !== 'all'
-          ? 'Choose All Leagues above to see all-time records.'
+          ? 'Choose All Seasons above to see all-time records.'
           : 'No qualifying awards in this selection yet. New leaders appear automatically as results come in.'}</p>}
     <PlayerAwardsCriteria criteria={criteria} />
   </section>;

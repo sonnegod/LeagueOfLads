@@ -1,0 +1,11 @@
+.team-stand-ins {
+  border-top: 1px solid var(--border);
+}
+.team-stand-ins > summary {
+  cursor: pointer;
+  padding-block: 12px;
+  color: #bfdbfe;
+  font-size: 14px;
+  font-weight: 650;
+}
+.team-stand-ins > summary:hover { color: var(--text); }

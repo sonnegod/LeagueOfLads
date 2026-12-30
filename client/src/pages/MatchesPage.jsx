@@ -77,7 +77,7 @@ export default function MatchesPage() {
             <th style={thStyle}>Match ID</th>
             <th style={thStyle}>Radiant</th>
             <th style={thStyle}>Dire</th>
-            <th style={thStyle}>League</th>
+            <th style={thStyle}>Season</th>
           </tr>
         </thead>
         <tbody>

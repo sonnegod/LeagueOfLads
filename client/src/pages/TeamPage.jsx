@@ -8,6 +8,7 @@ import HeroDisplay from '../components/HeroDisplay';
 import TeamHomeTab from '../components/TeamHomeTab';
 import TeamDrafts from '../components/TeamDrafts';
 import TeamRosterHistory from '../components/TeamRosterHistory';
+import TeamLogo from '../components/TeamLogo';
 import DotabuffLink from '../components/DotabuffLink';
 import './DetailPages.css';
 const PerformancePanel = lazy(() => import('../components/PerformancePanel'));
@@ -18,6 +19,7 @@ export default function TeamPage() {
   const [resolvedTeamId, setResolvedTeamId] = useState(null);
   const teamId = routeTeamId || resolvedTeamId;
   const [teamName, setTeamName] = useState('');
+  const [logoId,setLogoId] = useState(null);
   const [roster, setRoster] = useState(null);
   const [latestLineup, setLatestLineup] = useState(null);
   const [error, setError] = useState('');
@@ -66,6 +68,7 @@ export default function TeamPage() {
           setRoster(signupRoster);
           setLatestLineup(null);
           setTeamName(signupRoster.TeamName);
+          setLogoId(null);
           setMatches([]);
           setSeries([]);
           setTeamLeagues([]);
@@ -85,6 +88,7 @@ export default function TeamPage() {
         const selectedRoster = signupRoster && (selectedLeague === 'all'
           || String(signupRoster.LeagueId) === String(selectedLeague)) ? signupRoster : data.roster;
         setResolvedTeamId(effectiveTeamId);
+        setLogoId(data.logoId);
         setRoster(selectedRoster);
         setLatestLineup(data.latestLineup || null);
         setTeamName(selectedRoster?.TeamName || data.teamName[0]?.TeamName || `Team ${effectiveTeamId}`);
@@ -120,6 +124,7 @@ export default function TeamPage() {
     <div className="detail-page team-detail-page" style={{ padding: '1rem' }}>
       <header className="ui-tab-heading">
         <div className="team-page-heading">
+          <TeamLogo name={teamName} teamId={teamId} logoId={logoId}/>
           <div className="team-page-title"><h1>{teamName}</h1>
             {roster?.SeasonStatus==='active'&&roster.CaptainId>0&&<p className="team-page-captain">Captain: <Link to={`/player/${roster.CaptainId}`}>{roster.CaptainName||`Player ${roster.CaptainId}`}</Link></p>}
           </div>

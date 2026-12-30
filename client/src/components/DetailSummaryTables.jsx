@@ -115,7 +115,7 @@ export function PlayerTeamsTable({ rows }) {
 const darkCellStyle = { border: '1px solid #222428', padding: '8px', textAlign: 'center', color: '#e6e6e6' };
 const darkHeaderStyle = { ...darkCellStyle, background: '#0f1112' };
 const breakdownTypes = { players: ['Player', 'PlayerName', 'PlayerId', 'player'],
-  teams: ['Team', 'TeamName', 'TeamId', 'team'], leagues: ['League', 'LeagueName', 'LeagueId', 'league'] };
+  teams: ['Team', 'TeamName', 'TeamId', 'team'], leagues: ['Season', 'LeagueName', 'LeagueId', 'league'] };
 const formatStat = (value, places) => value == null || !Number.isFinite(Number(value)) ? '—' : Number(value).toFixed(places);
 
 export function HeroBreakdownTable({ rows = [], type }) {

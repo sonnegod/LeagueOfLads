@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Link } from "react-router-dom";
 import HeroDisplay from "./HeroDisplay";
 import DotabuffLink from './DotabuffLink';
-import {rosterDisplayMembers} from '../utils/rosterDisplayMembers';
+import {teamRosterGroups} from '../utils/rosterDisplayMembers';
+import TeamStandIns from './TeamStandIns';
 import LeagueSeriesTab from './LeagueSeriesTab';
 import { seriesMatchesForDisplay } from '../utils/leagueSeries';
 
@@ -39,7 +40,7 @@ export default function TeamHomeTab({
       </div>
 
       <div className="detail-feature-grid" style={featureGridStyle}>
-        <RosterCard roster={roster} />
+        <RosterCard roster={roster} players={teamPlayers} />
         <FeatureCard title="KDA Leaders">
           {topKdaPlayers.length > 0 ? (
             <div style={leaderListStyle}>
@@ -97,9 +98,17 @@ export default function TeamHomeTab({
   );
 }
 
-function RosterCard({ roster }) {
+function RosterPlayers({ players, showPositions }) {
+  return <ul className="team-home-roster-players">{players.map((player,index) => <li key={player.pending?`pending:${player.Slot}`:player.PlayerId}>
+    {showPositions&&<span className="team-roster-position">Pos {index+1}</span>}
+    {player.pending?<span>Player TBD</span>:<><Link to={`/player/${player.PlayerId}`} target="_blank" rel="noopener noreferrer">{player.PlayerName}</Link>
+    <DotabuffLink playerId={player.PlayerId} name={player.PlayerName} /></>}
+  </li>)}</ul>;
+}
+
+function RosterCard({ roster, players = [] }) {
   const [copyResult,setCopyResult]=useState(null);
-  const members=roster?rosterDisplayMembers(roster):[];
+  const {members,standIns}=teamRosterGroups(roster,roster ? players : []);
   const copyText=members.map((player,index)=>[
     index+1,
     player.pending?'Player TBD':String(player.PlayerName||`Player ${player.PlayerId}`).replace(/[\t\r\n]+/g,' '),
@@ -122,12 +131,12 @@ function RosterCard({ roster }) {
     {copyStatus==='copied'?'Copied!':copyStatus==='copying'?'Copying…':'Copy'}
   </button>}>
     {copyStatus==='error'&&<p className="team-roster-copy-error" role="alert">Could not copy the roster. Please try again.</p>}
-    {roster ?
-      <ul className="team-home-roster-players">{members.map((player,index) => <li key={player.pending?`pending:${player.Slot}`:player.PlayerId}>
-        {roster.Source==='signup'&&roster.SeasonStatus==='active'&&<span className="team-roster-position">Pos {index+1}</span>}
-        {player.pending?<span>Player TBD</span>:<><Link to={`/player/${player.PlayerId}`} target="_blank" rel="noopener noreferrer">{player.PlayerName}</Link>
-        <DotabuffLink playerId={player.PlayerId} name={player.PlayerName} /></>}
-      </li>)}</ul>
+    {roster ? <>
+      <RosterPlayers players={members} showPositions={roster.Source==='signup'&&roster.SeasonStatus==='active'}/>
+      <TeamStandIns key={roster.TeamSubmissionId} count={standIns.length}>
+        <RosterPlayers players={standIns}/>
+      </TeamStandIns>
+    </>
       : <EmptyState>No roster recorded yet.</EmptyState>}
   </FeatureCard>;
 }

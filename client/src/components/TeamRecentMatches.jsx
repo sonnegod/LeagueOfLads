@@ -14,7 +14,7 @@ export default function TeamRecentMatches({ matches }) {
           <th style={{ padding: '10px', textAlign: 'center' }}>Match ID</th>
           <th style={{ padding: '10px', textAlign: 'left' }}>Radiant</th>
           <th style={{ padding: '10px', textAlign: 'left' }}>Dire</th>
-          <th style={{ padding: '10px', textAlign: 'left' }}>League</th>
+          <th style={{ padding: '10px', textAlign: 'left' }}>Season</th>
         </tr>
       </thead>
       <tbody>
