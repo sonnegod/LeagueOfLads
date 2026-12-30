@@ -9,8 +9,8 @@ export const MIN_SURVEY_PLAYERS = {text:0,player:1,ranked_players:RANKED_VOTE_PO
 export const SURVEY_LIMITS = {title:100, questions:20, prompt:300, answer:2000, name:80};
 
 export function surveyPlayersForQuestion(question,players) {
-  return question.type === 'ranked_players' && question.signupRole != null
-    ? players.filter(player=>player.signupRole===question.signupRole) : players;
+  const role = question.type === 'ranked_players' ? question.signupRole : null;
+  return players.filter(player=>!player.excluded && (role == null || player.signupRole === role));
 }
 
 export function validateSurveyAnswers(questions, players, answers) {

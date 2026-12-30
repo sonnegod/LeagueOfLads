@@ -4,6 +4,7 @@ import {MIN_SURVEY_PLAYERS,SURVEY_LIMITS,SURVEY_QUESTION_TYPES,SURVEY_SIGNUP_ROL
   surveyPlayersForQuestion} from '../../../shared/surveys.js';
 import {postSurveyJson,surveyDate,surveyPlayerLabel,surveyRequest} from '../utils/surveyApi';
 import SurveyForm from './SurveyForm';
+import SurveyPlayerEditor from './SurveyPlayerEditor';
 import SurveyQuestionBreakdown from './SurveyQuestionBreakdown';
 
 const endpoint = '/api/admin/surveys';
@@ -11,7 +12,8 @@ const newSurvey = () => ({title:'',opensAt:'',closesAt:'',requireSignIn:true,ano
 const statusLabel = {upcoming:'Scheduled',open:'Open',closed:'Closed'};
 const responseCount = count => `${count} ${count===1?'response':'responses'}`;
 
-function SurveyList({surveys,onPreview,onDeleted}) {
+function SurveyList({surveys,playerPool,onPreview,onDeleted,onUpdated}) {
+  const [editing,setEditing] = useState(null);
   const [notice,setNotice] = useState('');
   const [deleting,setDeleting] = useState(null),[error,setError] = useState('');
   async function deleteSurvey(survey) {
@@ -38,12 +40,20 @@ function SurveyList({surveys,onPreview,onDeleted}) {
       <div><strong>{survey.title}</strong><small>{statusLabel[survey.status]} · {responseCount(survey.responseCount)}</small>
         <small>{surveyDate(survey.opensAt)} – {surveyDate(survey.closesAt)}</small></div>
       <div className="survey-actions">
+        {survey.status==='open'&&survey.hasPlayers&&<button type="button" aria-expanded={editing===survey.id}
+          onClick={()=>{setNotice('');setEditing(editing===survey.id?null:survey.id);}}>Edit players</button>}
         <button type="button" onClick={()=>onPreview(survey.id)} aria-label={`Preview ${survey.title}`}>Preview</button>
         <Link className="survey-link-button" to={`/surveys/${survey.id}`}>Open survey</Link>
         <button type="button" onClick={()=>copyLink(survey.id)} aria-label={`Copy link for ${survey.title}`}>Copy link</button>
         {survey.status==='open'&&<button type="button" className="ui-button-danger" disabled={Boolean(deleting)}
           onClick={()=>deleteSurvey(survey)} aria-label={`Delete ${survey.title}`}>{deleting===survey.id?'Deleting…':'Delete'}</button>}
       </div>
+      {editing===survey.id&&<SurveyPlayerEditor url={`${endpoint}/${survey.id}`} playerPool={playerPool}
+        onCancel={()=>setEditing(null)} onSaved={updated=>{
+          onUpdated(updated);
+          setEditing(null);
+          setNotice(`Saved player changes for “${updated.title}”.`);
+        }}/>}
     </li>)}</ul>}
   </section>;
 }
@@ -98,7 +108,7 @@ export default function AdminSurveys() {
     setBusy(true);setError('');setNotice('');
     try {
       const {survey} = await surveyRequest(endpoint,postSurveyJson({...draft,seasonId:playerPool?.season?.id}));
-      setSurveys(current=>[{...survey,responseCount:0},...(current||[])]);
+      setSurveys(current=>[{...survey,hasPlayers:survey.players.length>0,responseCount:0},...(current||[])]);
       setDraft(newSurvey());setPreview(null);setNotice('Survey created. Share its link from Saved surveys.');
     } catch (err) {setError(err.message);}
     finally {setBusy(false);}
@@ -163,7 +173,11 @@ export default function AdminSurveys() {
       <p className="survey-meta">{preview.requireSignIn?'Steam sign-in required · ':''}{preview.anonymous?'Anonymous responses':'Named responses'} · Test responses are discarded</p>
       <SurveyForm key={preview.version} survey={preview} signedIn={preview.requireSignIn} preview/>
     </section>}
-    {surveys ? <SurveyList surveys={surveys} onPreview={previewSaved} onDeleted={removeDeletedSurvey}/> : !error&&<p role="status">Loading surveys…</p>}
+    {surveys ? <SurveyList surveys={surveys} playerPool={playerPool} onPreview={previewSaved} onDeleted={removeDeletedSurvey}
+      onUpdated={survey=>{
+        const version=++nextPreview.current;
+        setPreview(current=>current?.id===survey.id?{...survey,version}:current);
+      }}/> : !error&&<p role="status">Loading surveys…</p>}
   </div>;
 }
 
@@ -188,7 +202,16 @@ export function AdminSurveyResponses() {
     return ()=>controller.abort();
   },[id,before,revision]);
   const players = new Map(page?.survey.players.map(player=>[player.id,surveyPlayerLabel(player)])||[]);
-  const answerLabel = (answer,type) => type==='text'?answer:type==='player'?players.get(answer):answer.map((player,index)=>`${index+1}. ${players.get(player)}`).join('\n');
+  function answerLabel(row,index,type) {
+    const answer = row.answers[index];
+    if (type==='text') return answer;
+    if (type==='player') return players.get(answer);
+    const picks = row.rankedPicks?.[index]??answer.map((playerId,i)=>({playerId,place:i+1,source:index}));
+    return picks.map(({playerId,place,source})=>{
+      const origin = source===index?'':` (from Pos ${page.survey.questions[source].signupRole})`;
+      return `${place}. ${players.get(playerId)}${origin}`;
+    }).join('\n')||'No picks after position corrections';
+  }
 
   return <div className="survey-workspace">
     <section className="ui-panel survey-panel">
@@ -212,7 +235,7 @@ export function AdminSurveyResponses() {
         {page.responses.map(row=><details key={row.id} className="survey-response">
           <summary><strong>{row.name||'Anonymous'}</strong> <span>{surveyDate(row.submittedAt)}</span></summary>
           <dl>{page.survey.questions.map(({type,prompt},index)=><div key={index}>
-            <dt>{prompt}</dt><dd>{answerLabel(row.answers[index],type)}</dd>
+            <dt>{prompt}</dt><dd>{answerLabel(row,index,type)}</dd>
           </div>)}</dl>
         </details>)}
         {(before||page.nextBefore)&&<div className="survey-actions survey-pagination">

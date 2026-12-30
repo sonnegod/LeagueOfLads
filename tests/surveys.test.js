@@ -126,6 +126,112 @@ test('ranked role filters use snapshotted signup slots and enforce eligibility e
   assert.equal(store.results(mixedSurvey.id,null,now).rankings[0][0].playerId,11);
 });
 
+test('an open survey can replace a ranked candidate in one save while preserving earlier ballots',t=>{
+  const {db,store} = fixture(t);
+  db.exec(`INSERT INTO SeasonTeamPlayers VALUES(1,11,1),(1,12,1),(2,13,1);
+    INSERT INTO PlayerInfo VALUES(15,'Replacement');
+    INSERT INTO TeamRosterPlayers VALUES(1,15,3);`);
+  const {id,playerRevision:revision} = store.create({...activeSurvey,questions:[
+    {prompt:'Best Pos 2',type:'ranked_players',signupRole:2},
+  ]},now);
+  assert.equal(store.list(now)[0].hasPlayers,true);
+  const original = {answers:[[11,12,13]]};
+  store.submit(id,account(11),original,now);
+  const remove = {id:11,signupRole:2,excluded:true};
+  const add = {id:15,signupRole:2,excluded:false,name:'  New name  '};
+  assert.throws(()=>store.updatePlayers(id,{revision,changes:[remove]},now),/at least 3/);
+  assert.throws(()=>store.updatePlayers(id,{revision,changes:[remove,{...add,id:14}]},now),/confirmed roster/);
+  const audit = [];
+  const admin = createSurveyStore(db,{secret:'test',audit:(...args)=>audit.push(args)});
+  const updated = admin.updatePlayers(id,{revision,changes:[remove,add]},now);
+  assert.notEqual(updated.playerRevision,revision);
+  assert.deepEqual(audit,[['Survey Players Updated',`Updated survey ${id} for player IDs 11, 15`]]);
+  assert.throws(()=>store.updatePlayers(id,{revision,changes:[remove]},now),/player list changed/);
+  const players = store.view(id,account(12),now).players;
+  assert.deepEqual(players.map(p=>p.id),[12,13,15]);
+  assert.equal(players[2].name,'New name');
+  assert.equal(store.candidates().players.find(p=>p.id===15).signupRole,null);
+  assert.throws(()=>store.submit(id,account(12),original,now),/signed up for Pos 2/);
+  assert.throws(()=>store.submit(id,account(11),original,now),/already been recorded/);
+  store.submit(id,account(12),{answers:[[15,12,13]]},now);
+  const results = store.results(id,null,now);
+  assert.deepEqual(results.responses[1].answers,original.answers);
+  assert.equal(results.survey.players.find(p=>p.id===11).name,'Player A');
+  assert.equal(results.rankings[0].find(p=>p.playerId===11).points,3);
+  assert.equal(results.rankings[0].find(p=>p.playerId===15).points,3);
+});
+
+function positionFixture(t) {
+  const {db,store} = fixture(t);
+  db.exec(`INSERT INTO SeasonTeamPlayers VALUES(1,11,0),(1,12,0),(2,13,0),(1,15,1),(2,16,1),(2,17,1);
+    INSERT INTO PlayerInfo VALUES(15,'D'),(16,'E'),(17,'F');
+    INSERT INTO TeamRosterPlayers VALUES(1,15,3),(2,16,1),(2,17,2);`);
+  const questions = [1,2].map(signupRole=>({prompt:`Best Pos ${signupRole}`,type:'ranked_players',signupRole}));
+  const changes = [{id:11,signupRole:2,excluded:false},{id:15,signupRole:1,excluded:false}];
+  return {store,questions,changes};
+}
+
+test('position corrections carry original placements into the corrected dropdown and combine old and new votes',t=>{
+  const {store,questions,changes} = positionFixture(t);
+  const {id,playerRevision:revision} = store.create({...activeSurvey,questions:[...questions,...activeSurvey.questions]},now);
+  const original = {answers:[[11,12,13],[16,17,15],[11,15,16],11,'Good games']};
+  store.submit(id,account(11),original,now);
+  const before = store.results(id,null,now);
+  const updated = store.updatePlayers(id,{revision,changes},now);
+  const corrected = store.results(id,null,now);
+  assert.deepEqual(corrected.responses[0].answers,original.answers);
+  assert.deepEqual(corrected.rankings.slice(2),before.rankings.slice(2));
+  assert.deepEqual(corrected.responses[0].rankedPicks[0],[
+    {playerId:12,place:2,source:0},{playerId:13,place:3,source:0},{playerId:15,place:3,source:1},
+  ]);
+  assert.deepEqual(corrected.responses[0].rankedPicks[1],[
+    {playerId:11,place:1,source:0},{playerId:16,place:1,source:1},{playerId:17,place:2,source:1},
+  ]);
+  assert.deepEqual(corrected.rankings[0].map(p=>[p.playerId,p.points]),[[12,2],[13,1],[15,1]]);
+  assert.deepEqual(corrected.rankings[1].map(p=>[p.playerId,p.points]),[[11,3],[16,3],[17,2]]);
+  store.submit(id,account(12),{answers:[[12,13,15],[11,17,16],...original.answers.slice(2)]},now);
+  const combined = store.results(id,null,now);
+  assert.equal(combined.total,2);
+  assert.deepEqual(combined.rankings[1][0],{playerId:11,points:6,rank:1,placements:[2,0,0]});
+  assert.deepEqual(combined.rankings[0].find(p=>p.playerId===15).placements,[0,0,2]);
+  assert.equal(combined.rankings.slice(0,2).flat().reduce((sum,p)=>sum+p.points,0),24);
+  store.updatePlayers(id,{revision:updated.playerRevision,changes:changes.map(p=>({...p,signupRole:3-p.signupRole}))},now);
+  const reverted = store.results(id,null,now);
+  assert.equal(reverted.rankings[0].find(p=>p.playerId===11).points,6);
+  assert.deepEqual(reverted.responses[1],before.responses[0]);
+});
+
+test('missing or ambiguous position questions leave historical votes in their original awards',t=>{
+  const {store,questions,changes} = positionFixture(t);
+  for (const awards of [[questions[0]],[...questions,{...questions[1],prompt:'Other Pos 2 award'}]]) {
+    const {id,playerRevision:revision} = store.create({...activeSurvey,questions:awards},now);
+    store.submit(id,account(11),{answers:awards.map(q=>q.signupRole===1?[11,12,13]:[15,16,17])},now);
+    const before = store.results(id,null,now);
+    store.updatePlayers(id,{revision,changes},now);
+    const after = store.results(id,null,now);
+    assert.deepEqual(after.rankings,before.rankings);
+    assert.deepEqual(after.responses,before.responses);
+  }
+});
+
+test('survey edits validate the complete position swap and reject invalid changes or inactive windows',t=>{
+  const {store,questions,changes} = positionFixture(t);
+  const {id,playerRevision:revision,opensAt,closesAt} = store.create({...activeSurvey,questions},now);
+  const [first] = changes;
+  const swap = {revision,changes};
+  assert.throws(()=>store.updatePlayers(id,swap,new Date(Date.parse(opensAt)-1)),{status:409});
+  assert.throws(()=>store.updatePlayers(id,swap,new Date(closesAt)),{status:409});
+  for (const changes of [[],[first,first],[{...first,signupRole:6}],[{...first,name:'  '}],[first]]) {
+    assert.throws(()=>store.updatePlayers(id,{revision,changes},now),{status:400});
+  }
+  store.updatePlayers(id,swap,now);
+  assert.throws(()=>store.submit(id,account(12),{answers:[[11,12,13],[15,16,17]]},now),/Pos 1/);
+  store.submit(id,account(12),{answers:[[15,12,13],[11,16,17]]},now);
+  const text = store.create({...activeSurvey,questions:[activeSurvey.questions[2]]},now);
+  assert.equal(store.list(now).find(s=>s.id===text.id).hasPlayers,false);
+  assert.throws(()=>store.updatePlayers(text.id,swap,now),/no player questions/);
+});
+
 test('named surveys attribute signed-in responses to the site name and page through guest responses',t=>{
   const {store} = fixture(t);
   const {id} = store.create({...activeSurvey,anonymous:false,requireSignIn:false,questions:[activeSurvey.questions[2]]},now);
@@ -176,6 +282,14 @@ test('public survey links accept guest answers with a scoped cookie and admin re
   assert.equal((await fetch(`${base}/surveys/${survey.id}`,{method:'DELETE'})).status,404);
   assert.equal((await fetch(adminUrl,{method:'DELETE'})).status,403);
   const headers = {'test-admin':'yes'};
+  const edit = {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+    revision:survey.playerRevision,changes:[{id:11,name:'Corrected',signupRole:2,excluded:false}],
+  })};
+  assert.equal((await fetch(`${base}/surveys/${survey.id}/players`,edit)).status,404);
+  assert.equal((await fetch(`${adminUrl}/players`,edit)).status,403);
+  const saved = await fetch(`${adminUrl}/players`,{...edit,headers:{...headers,...edit.headers}});
+  assert.equal(saved.status,200);
+  assert.equal((await saved.json()).survey.players[0].name,'Corrected');
   const deleted = await fetch(adminUrl,{method:'DELETE',headers});
   assert.equal(deleted.status,200);
   assert.deepEqual(await deleted.json(),{id:survey.id,deletedResponses:1});

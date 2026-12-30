@@ -1,4 +1,4 @@
-import {createHmac,randomBytes} from 'node:crypto';
+import {createHash,createHmac,randomBytes} from 'node:crypto';
 import {currentSeasonRoster} from '../betting/rosterMembership.js';
 import {localToUtc} from '../betting/scheduleParser.js';
 import {MIN_SURVEY_PLAYERS,RANKED_VOTE_POINTS,SURVEY_LIMITS,SURVEY_QUESTION_TYPES,SURVEY_SIGNUP_ROLES,
@@ -6,6 +6,7 @@ import {MIN_SURVEY_PLAYERS,RANKED_VOTE_POINTS,SURVEY_LIMITS,SURVEY_QUESTION_TYPE
 
 export const SURVEY_ID_PATTERN = /^[a-f0-9]{24}$/;
 const PAGE_SIZE = 25;
+const playerRevision = row => createHash('sha256').update(row.PlayersJson).digest('hex');
 const fail = (message,status=400) => {throw Object.assign(new Error(message),{status});};
 
 function surveyTime(value,label) {
@@ -23,6 +24,35 @@ function metadata(row, now) {
   return {id:row.SurveyId,title:row.Title,requireSignIn:Boolean(row.RequireSignIn),anonymous:Boolean(row.Anonymous),
     opensAt:row.OpensAtUtc,closesAt:row.ClosesAtUtc,seasonName:row.SeasonName,
     status:time < row.OpensAtUtc ? 'upcoming' : time >= row.ClosesAtUtc ? 'closed' : 'open'};
+}
+
+// Only move votes between unambiguous position questions. Other ranked awards
+// (including multiple awards for one position) may measure different things.
+function voteQuestionForSurvey({questions,players}) {
+  const positions = new Map();
+  questions.forEach(({type,signupRole},index)=>{
+    if (type==='ranked_players' && signupRole!=null) {
+      positions.set(signupRole,positions.has(signupRole)?null:index);
+    }
+  });
+  const destinations = new Map(players.map(player=>[player.id,positions.get(player.signupRole)]));
+  return (source,playerId)=>{
+    const role = questions[source].signupRole;
+    if (positions.get(role)!==source) return source;
+    return destinations.get(playerId)??source;
+  };
+}
+
+function rankedPicksForResponse(questions,answers,voteQuestion) {
+  const picks = questions.map(()=>[]);
+  questions.forEach(({type},source)=>{
+    if (type!=='ranked_players') return;
+    answers[source].forEach((playerId,index)=>{
+      picks[voteQuestion(source,playerId)].push({playerId,place:index+1,source});
+    });
+  });
+  // Position corrections can leave gaps or two picks with the same placement.
+  return picks.map(group=>group.sort((a,b)=>a.place-b.place));
 }
 
 export function readOpenSurveyLinks(db,now=new Date()) {
@@ -130,13 +160,55 @@ export function createSurveyStore(db,{secret,audit=()=>{}}) {
 
   function list(now=new Date()) {
     return db.prepare(`SELECT s.SurveyId,s.Title,s.RequireSignIn,s.Anonymous,s.OpensAtUtc,s.ClosesAtUtc,s.SeasonName,
+      json_array_length(s.PlayersJson) AS PlayerCount,
       (SELECT COUNT(*) FROM SurveyResponses r WHERE r.SurveyId=s.SurveyId) AS ResponseCount
-      FROM Surveys s ORDER BY s.CreatedAtUtc DESC,s.rowid DESC`).all().map(row=>({...metadata(row,now),responseCount:row.ResponseCount}));
+      FROM Surveys s ORDER BY s.CreatedAtUtc DESC,s.rowid DESC`).all().map(row=>({...metadata(row,now),hasPlayers:row.PlayerCount>0,responseCount:row.ResponseCount}));
   }
 
   function detail(id,now=new Date()) {
     const row = get(id);
-    return {...metadata(row,now),questions:JSON.parse(row.QuestionsJson),players:JSON.parse(row.PlayersJson)};
+    return {...metadata(row,now),questions:JSON.parse(row.QuestionsJson),players:JSON.parse(row.PlayersJson),playerRevision:playerRevision(row)};
+  }
+
+  function updatePlayers(id,{revision,changes},now=new Date()) {
+    return db.transaction(() => {
+      const survey = detail(id,now);
+      if (survey.status!=='open') fail('Only open surveys can be edited.',409);
+      if (!survey.players.length) fail('This survey has no player questions.',409);
+      if (revision!==survey.playerRevision) fail('The player list changed. Reopen the editor to load the latest version.',409);
+      if (!Array.isArray(changes)||!changes.length) fail('Choose at least one player to update.');
+
+      // Keep excluded IDs in the snapshot so existing responses and rankings still have labels.
+      const players = new Map(survey.players.map(player=>[player.id,player]));
+      const edited = new Set();
+      let pool;
+      for (const change of changes) {
+        const {id:playerId,signupRole,excluded,name} = change||{};
+        if (!Number.isSafeInteger(playerId)||playerId<=0||edited.has(playerId)) fail('Choose each player only once.');
+        if (typeof excluded!=='boolean'||(signupRole!==null&&!SURVEY_SIGNUP_ROLES.includes(signupRole))) fail('Choose a valid position and ballot status.');
+        let player = players.get(playerId);
+        if (!player) {
+          pool ??= candidates();
+          if (!excluded && pool.season?.name===survey.seasonName) player=pool.players.find(item=>item.id===playerId);
+          if (!player) fail('Only players on this season’s confirmed roster can be added.',409);
+        }
+        if (name!==undefined && (typeof name!=='string'||!name.trim()||name.trim().length>SURVEY_LIMITS.name)) {
+          fail(`Enter a player name of up to ${SURVEY_LIMITS.name} characters.`);
+        }
+        players.set(playerId,{...player,name:name?.trim()??player.name,signupRole,excluded});
+        edited.add(playerId);
+      }
+      const updated = [...players.values()];
+      for (const question of survey.questions) {
+        const minimum = MIN_SURVEY_PLAYERS[question.type];
+        if (surveyPlayersForQuestion(question,updated).length<minimum) {
+          fail(`“${question.prompt}” needs at least ${minimum} eligible ${minimum===1?'player':'players'}.`);
+        }
+      }
+      db.prepare('UPDATE Surveys SET PlayersJson=? WHERE SurveyId=?').run(JSON.stringify(updated),id);
+      audit('Survey Players Updated',`Updated survey ${id} for player IDs ${[...edited].join(', ')}`);
+      return detail(id,now);
+    }).immediate();
   }
 
   function deleteOpenSurvey(id,now=new Date()) {
@@ -153,7 +225,10 @@ export function createSurveyStore(db,{secret,audit=()=>{}}) {
     const row = get(id), survey = metadata(row,now), key = voterKey(id,voter);
     const hasResponded = Boolean(key && submitted.get(id,key));
     const canRespond = survey.status === 'open' && (!survey.requireSignIn || voter.accountId) && !hasResponded;
-    return {...survey,hasResponded,...(canRespond ? {questions:JSON.parse(row.QuestionsJson),players:JSON.parse(row.PlayersJson)} : {})};
+    if (!canRespond) return {...survey,hasResponded};
+    const questions = JSON.parse(row.QuestionsJson), players = JSON.parse(row.PlayersJson);
+    const eligible = new Set(questions.flatMap(question=>question.type==='text'?[]:surveyPlayersForQuestion(question,players)));
+    return {...survey,hasResponded,questions,players:players.filter(player=>eligible.has(player))};
   }
 
   function submit(id,voter,input,now=new Date()) {
@@ -190,12 +265,15 @@ export function createSurveyStore(db,{secret,audit=()=>{}}) {
       FROM SurveyResponses r,json_each(r.AnswersJson) a,json_each(CASE WHEN a.type='array' THEN a.value ELSE '[]' END) p
       WHERE r.SurveyId=@id
     ) SELECT question,player,place,COUNT(*) AS votes FROM votes GROUP BY question,player,place`).all({id}) : [];
+    const voteQuestion = voteQuestionForSurvey(survey);
+    const byQuestion = survey.questions.map(()=>[]);
+    for (const entry of tallies) byQuestion[voteQuestion(entry.question,entry.player)].push(entry);
     const rankings = survey.questions.map(({type},index) => {
       if (type === 'text') return null;
       const players = new Map();
-      for (const entry of tallies.filter(row=>row.question===index)) {
+      for (const entry of byQuestion[index]) {
         const score = players.get(entry.player) || {playerId:entry.player,points:0,placements:[0,0,0]};
-        score.placements[entry.place-1] = entry.votes;
+        score.placements[entry.place-1] += entry.votes;
         score.points += entry.votes * (type === 'player' ? 1 : RANKED_VOTE_POINTS[entry.place-1]);
         players.set(entry.player,score);
       }
@@ -209,8 +287,12 @@ export function createSurveyStore(db,{secret,audit=()=>{}}) {
     const rows = db.prepare(`SELECT ResponseId,RespondentName,SubmittedAtUtc,AnswersJson FROM SurveyResponses
       WHERE SurveyId=@id AND (@before IS NULL OR ResponseId<@before) ORDER BY ResponseId DESC LIMIT 26`).all({id,before});
     return {survey,total:count.get(id),rankings,nextBefore:rows.length>PAGE_SIZE?rows[PAGE_SIZE-1].ResponseId:null,
-      responses:rows.slice(0,PAGE_SIZE).map(row=>({id:row.ResponseId,name:row.RespondentName,submittedAt:row.SubmittedAtUtc,answers:JSON.parse(row.AnswersJson)}))};
+      responses:rows.slice(0,PAGE_SIZE).map(row=>{
+        const answers = JSON.parse(row.AnswersJson);
+        return {id:row.ResponseId,name:row.RespondentName,submittedAt:row.SubmittedAtUtc,answers,
+          rankedPicks:rankedPicksForResponse(survey.questions,answers,voteQuestion)};
+      })};
   }
 
-  return {candidates,create,list,detail,deleteOpenSurvey,view,submit,results};
+  return {candidates,create,list,detail,updatePlayers,deleteOpenSurvey,view,submit,results};
 }
