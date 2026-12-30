@@ -737,7 +737,12 @@ permissions, and the message-content intent. It only reads posts, pages at most
 2,000 messages per run with persisted catch-up progress, reconciles fifty old
 posts, and ignores posts authored before the season's creation. No live Discord
 network run or production load test has been performed in local verification.
-Scheduling posts use numeric dates and weekday abbreviations such as `weds`.
+Scheduling posts can use a Discord time widget such as `<t:1798684200:s>`.
+The bot uses the widget's exact instant even when the post repeats the time
+in text. Multiple widgets for the same instant are fine. Different instants
+or invalid widgets require review.
+
+Without a widget, posts can use numeric dates and weekday abbreviations such as `weds`.
 A complete numeric timestamp such as `10/25/2026 8:00 PM` takes precedence over
 surrounding weekday/date prose and repeated times, including when it appears in
 parentheses. The post's timezone still applies, defaulting to New York. Invalid

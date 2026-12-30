@@ -45,6 +45,25 @@ test('Discord time formats use message time, New York DST, explicit AM and year 
   assert.equal(parsed.team1Key,11);assert.equal(parsed.bestOf,2);
 });
 
+test('Discord timestamps preserve the exact instant across styles, numeric IDs and time zones',()=>{
+  const authoredAt='2026-12-29T18:00:00Z';
+  const teams=[{TeamSubmissionId:11,ExternalTeamId:1011111},{TeamSubmissionId:12,ExternalTeamId:1022222}];
+  for(const style of ['',':t',':T',':d',':D',':f',':F',':s',':S',':R']){
+    const content=`1011111 vs 1022222 <t:1798684200${style}> (9:30 PM EST) BO3`;
+    const result=parseScheduleMessage({content,authoredAt},teams);
+    assert.equal(result.scheduledStartUtc,'2026-12-31T02:30:00.000Z',content);
+    assert.equal(result.timezone,'UTC');
+    assert.equal(result.bestOf,3);
+  }
+  const parse=text=>parseScheduleTime(text,authoredAt);
+  assert.equal(parse('<t:1798684200:F> <t:1798684200:R>').scheduledStartUtc,'2026-12-31T02:30:00.000Z');
+  assert.equal(parse('<t:1798684200:s> or <t:1798687800:s>').error,'conflicting_times');
+  assert.equal(parse('<t:1798684200:x> Wednesday 9pm').error,'invalid_discord_timestamp');
+  assert.equal(parse('<t:1798684200> finished').error,'retrospective_post');
+  assert.equal(parse('<t:1700000000>').error,'outside_scheduling_horizon');
+  assert.equal(parse('<t:1900000000>').error,'outside_scheduling_horizon');
+});
+
 test('Discord weekday abbreviations use the next occurrence without interpreting month names',()=>{
   const authored='2026-10-20T12:00:00.000Z';
   for(const text of ['weds oc 21st 9 est','Wed October 28th 9pm','weds 9 est','10/21 weds 9 est']) {

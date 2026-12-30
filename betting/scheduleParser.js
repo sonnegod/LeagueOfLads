@@ -1,6 +1,8 @@
 import {allowedFormats,fixtureDefault} from '../shared/fixtureFormats.js';
 
-export const PARSER_VERSION = 8;
+export const PARSER_VERSION = 9;
+// Discord's Unix seconds look like a Dota team ID. Preserve them for the clock parser.
+export const externalTeamIdPattern = /(?<!<t:)\b\d{6,10}\b/g;
 export const LEAGUE_TIMEZONE = 'America/New_York';
 const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const weekdayAliases = {sun:'sunday',mon:'monday',tue:'tuesday',tues:'tuesday',wed:'wednesday',weds:'wednesday',
@@ -32,11 +34,28 @@ export function localToUtc({ year, month, day, hour, minute }, timezone = LEAGUE
 export function parseScheduleTime(text, authoredAt, horizonDays = 60, {allowPast=false,weekdayFallback=false} = {}) {
   const reference = new Date(authoredAt);
   if (!Number.isFinite(reference.getTime())) return { error: 'invalid_message_time' };
+  const outsideHorizon = instant => {
+    const distance = instant - reference.getTime();
+    return (!allowPast && distance < -3600000) || distance > horizonDays * 86400000;
+  };
+  // Discord styles are case-sensitive. A date and a relative countdown can
+  // be two renderings of the same instant, regardless of the viewer's zone.
+  const widgets = [...String(text).matchAll(/<t:(\d+)(?::[tTdDfFsSR])?>/g)];
   text = String(text).toLowerCase()
     .replace(/[*`~]+/g,' ')
     .replace(/(?<!\w)_+|_+(?!\w)/g,' ')
     .replace(/\b(sun|mon|tue|tues|wed|weds|thu|thur|thurs|fri|sat)\b\.?/g,word=>weekdayAliases[word.replace('.','')]);
   if(/\b(?:last\s+(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)|yesterday|played|finished)\b/.test(text))return {error:'retrospective_post'};
+  if (text.includes('<t:')) {
+    if (widgets.length !== text.match(/<t:/g).length) return {error:'invalid_discord_timestamp'};
+    const instants = new Set(widgets.map(match => Number(match[1]) * 1000));
+    if (instants.size > 1) return {error:'conflicting_times'};
+    const [instant] = instants;
+    if (!Number.isFinite(new Date(instant).getTime())) return {error:'invalid_discord_timestamp'};
+    if (outsideHorizon(instant)) return {error:'outside_scheduling_horizon'};
+    return {scheduledStartUtc:new Date(instant).toISOString(),timezone:'UTC',originalTimezone:null,
+      assumptions:['Discord timestamp used']};
+  }
   if(/\b(?:bst|cet|cest|ist|aest|aedt|jst)\b/.test(text))return {error:'unknown_timezone'};
   let timezone = LEAGUE_TIMEZONE;
   let explicitZone = text.match(/\b(america\/[a-z_]+|europe\/[a-z_]+|utc|gmt|pst|pdt|cst|cdt|mst|mdt|est|edt|et|pt|ct|mt)\b/i)?.[1];
@@ -107,8 +126,7 @@ export function parseScheduleTime(text, authoredAt, horizonDays = 60, {allowPast
       timezone = offset[0].toUpperCase();
     } else result = localToUtc({ year, month, day, hour, minute }, timezone);
     if (result.error) return result;
-    const distance = Date.parse(result.utc) - reference.getTime();
-    if ((!allowPast&&distance < -3600000) || distance > horizonDays * 86400000) return { error: 'outside_scheduling_horizon' };
+    if (outsideHorizon(Date.parse(result.utc))) return { error: 'outside_scheduling_horizon' };
     return { scheduledStartUtc: result.utc, timezone, originalTimezone: explicitZone || offset?.[0] || null };
   };
   let result = resolveDate();
@@ -122,7 +140,7 @@ export function parseScheduleMessage(message, teams, roleAliases = [], defaults 
   const content = String(message.content || '');
   const roles = [...content.matchAll(/<@&(\d+)>/g)].map(m => m[1]);
   const leading=content.match(/^\s*(\d{1,10})\s+(?:vs\.?|v\.?|against)\s+(\d{1,10})\b/i);
-  const externalIds = [...new Set([...content.replace(/<@&\d+>/g, '').matchAll(/\b\d{6,10}\b/g)].map(m => Number(m[0]))
+  const externalIds = [...new Set([...content.replace(/<@&\d+>/g, '').matchAll(externalTeamIdPattern)].map(m => Number(m[0]))
     .concat(leading?[Number(leading[1]),Number(leading[2])]:[]))];
   const ids = new Set();
   for (const role of roles) {
@@ -143,7 +161,7 @@ export function parseScheduleMessage(message, teams, roleAliases = [], defaults 
   const formatPattern=/\b(?:bo|best[\s-]+of)[\s-]*(\d+)\b/gi;
   const formats=[...new Set([...content.matchAll(formatPattern)].map(match=>Number(match[1])))];
   if(formats.length>1)return {error:'conflicting_series_formats'};
-  const parsed = parseScheduleTime(content.replace(formatPattern,'').replace(/<@&\d+>/g, '').replace(/\b\d{6,10}\b/g, ''), message.editedAt || message.authoredAt,
+  const parsed = parseScheduleTime(content.replace(formatPattern,'').replace(/<@&\d+>/g, '').replace(externalTeamIdPattern, ''), message.editedAt || message.authoredAt,
     60,{weekdayFallback:true});
   if (parsed.error) return parsed;
   const [team1Key,team2Key]=ids;

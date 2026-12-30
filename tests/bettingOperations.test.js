@@ -271,6 +271,29 @@ test('Discord ignores bots and old/unrelated posts; explicit BO3 tiebreakers kee
   }finally{f.close();}
 });
 
+test('Discord recovers a rejected role matchup with a time widget and uses the active playoff format',async()=>{
+  const roles=new Map([['111111111111111111',{name:'Olive Garden'}],['222222222222222222',{name:'Initiative'}]]);
+  const post=message(100,'<@&111111111111111111> Vs. <@&222222222222222222> <t:1798684200:s>',
+    {createdAt:new Date('2026-12-29T18:00:00Z'),mentions:{roles}});
+  const f=pollFixture([post,message(101,'<t:1798684200:s> <t:1798684200:R>')]);
+  try {
+    // Start with an unresolved post, then simulate its old parser error below the cursor.
+    await f.poll();
+    assert.equal(f.league.prepare('SELECT COUNT(*) AS n FROM ScheduleMessages').get().n,1);
+    f.league.exec(`UPDATE ScheduleMessages SET IssueCode='unresolved_team_id',ParserVersion=8;
+      UPDATE SeasonTeams SET TeamName='Olive Garden' WHERE TeamSubmissionId=11;
+      UPDATE SeasonTeams SET TeamName='Initiative' WHERE TeamSubmissionId=12;
+      CREATE TABLE LeagueStageBoundaries(LeagueId INTEGER,GroupEndMatchId INTEGER,TieBreakerEndMatchId INTEGER);
+      INSERT INTO LeagueStageBoundaries VALUES(100,10,20);`);
+    assert.equal((await f.poll({pageSize:1})).changed,1);
+    const [event]=f.store.list(1);
+    assert.equal(event.ScheduledStartUtc,'2026-12-31T02:30:00.000Z');
+    assert.deepEqual([event.Team1Key,event.Team2Key,event.Stage,event.BestOf],[11,12,'playoff',3]);
+    assert.equal((await f.poll()).changed,0);
+    assert.equal(f.store.list(1).length,1);
+  }finally{f.close();}
+});
+
 test('Discord reparses a previously rejected numeric timestamp after a parser update without creating duplicate fixtures',async()=>{
   const post=message(100,"1. **<@&111111111111111111>** vs **<@&222222222222222222>** Sunday, October 25th, 8pm EDT (10/25/2026 8:00 PM)",
     {mentions:{roles:new Map([['111111111111111111',{name:'A'}],['222222222222222222',{name:'B'}]])}});

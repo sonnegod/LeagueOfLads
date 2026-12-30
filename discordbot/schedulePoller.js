@@ -1,9 +1,10 @@
 import {randomUUID} from 'node:crypto';
+import {externalTeamIdPattern} from '../betting/scheduleParser.js';
 
 const compareIds=(a,b)=>BigInt(a.id)<BigInt(b.id)?-1:BigInt(a.id)>BigInt(b.id)?1:0;
 const candidate=message=>(message.mentions?.roles?.size||0)>=2
   ||/^\s*\d{1,10}\s+(?:vs\.?|v\.?|against)\s+\d{1,10}\b/i.test(message.content)
-  ||[...String(message.content||'').matchAll(/\b\d{6,10}\b/g)].length>=2||/\b(reschedul|cancel|forfeit)/i.test(message.content);
+  ||[...String(message.content||'').matchAll(externalTeamIdPattern)].length>=2||/\b(reschedul|cancel|forfeit)/i.test(message.content);
 
 // The channel adapter only needs messages.fetch. Local tests exercise the same
 // pagination/reconciliation path as Discord without credentials or network calls.
