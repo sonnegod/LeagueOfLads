@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {ArrowLeft,ChevronRight,LogIn,Save} from 'lucide-react';
 import {playoffSlotLabel} from '../../../shared/playoffBracket.js';
 import {projectChallengePicks} from '../../../shared/bracketChallenge.js';
 import {useAuth} from '../context/AuthContext';
@@ -38,7 +39,7 @@ function PredictedSeries({bracket,match,label,actual,onPick,busy}) {
     statusClass=correct?'status-complete':'challenge-miss';
   }
   return <>
-    <div className="playoff-match-heading">
+    <div className="playoff-match-heading" tabIndex={onPick&&ready?undefined:0}>
       <strong>{label}</strong>
       <span className={`playoff-status ${statusClass}`}>{status}</span>
     </div>
@@ -50,10 +51,9 @@ function PredictedSeries({bracket,match,label,actual,onPick,busy}) {
         <span className="playoff-team-copy">
           <span className="playoff-team-name">
             {team?.seed&&<span className="playoff-seed">{team.seed}</span>}
-            {team?<span className="challenge-team-name" title={team.name}>{team.name}</span>
+            {team?<span className="challenge-team-name" title={source==='Select team'?team.name:`${team.name} · ${source}`}>{team.name}</span>
               :<span className="playoff-placeholder">{source}</span>}
           </span>
-          {team&&source!=='Select team'&&<small>{source}</small>}
         </span>
         {picked&&<strong className="playoff-score" aria-label="Picked">{actual&&!correct?'×':'✓'}</strong>}
       </>;
@@ -117,6 +117,12 @@ function Challenge({leagueId,user,resultsRevision,roundDueDates}) {
   const champion=predictions[bracket.grandFinals[0].id]?.winner;
   const count=Object.keys(picks).length;
   const missing=editableIds?.filter(id=>!picks[id]).length;
+  const rules=<div className="challenge-info">
+    <p>{correctionsOpen?'The semifinal drops switched sides. Existing entrants can revise LB11–LB14 and the grand final until LB11 or LB12 starts or an admin closes edits.'
+      :locked?<time dateTime={data.challenge.lockedAt}>Locked {easternDeadline(data.challenge.lockedAt)}</time>
+      :'Entries close when the first playoff game starts or an admin closes them.'}</p>
+    <p>1 point per winner · 3 for the grand final{locked?` · ${data.entryCount} entries`:''}</p>
+  </div>;
   function pick(matchId,teamId) {
     if(picks[matchId]===teamId)return;
     const changed=projectChallengePicks(data.bracket,{...picks,[matchId]:teamId});
@@ -155,26 +161,33 @@ function Challenge({leagueId,user,resultsRevision,roundDueDates}) {
       <button type="button" className="ui-tab" aria-pressed={standings} disabled={busy}
         onClick={()=>switchView('standings')}>Standings</button>
     </div>}
-    {(!standings||entry)&&<PlayoffTeamSearch value={teamSearch} onChange={setTeamSearch}/>}
+    {(!standings||entry)&&<div className="playoff-view-tools challenge-search">
+      <PlayoffTeamSearch value={teamSearch} onChange={setTeamSearch}/>
+    </div>}
+    {standings&&entry&&<button type="button" className="challenge-action" onClick={()=>switchView('standings')}>
+      <ArrowLeft size={15} aria-hidden="true"/> Back to standings
+    </button>}
+    {editable&&<div className="challenge-save">
+      <span aria-live="polite">{correctionsOpen?`${editableIds.length-missing} / ${editableIds.length} reopened picks`:`${count} / ${matches.length} picks`}</span>
+      <button type="button" className="challenge-action ui-button-primary" disabled={busy||!draft||!count} onClick={save}>
+        <Save size={15} aria-hidden="true"/> {busy?'Saving…':'Save bracket'}
+      </button>
+    </div>}
+    {!signedIn&&(correctionsOpen||(!locked&&!standings))&&<a className="challenge-action ui-button-primary" href="/api/auth/steam">
+      <LogIn size={15} aria-hidden="true"/> {correctionsOpen?'Sign in to revise your picks':'Sign in with Steam to enter'}
+    </a>}
     <div className="bracket-challenge">
       <header className="challenge-toolbar">
-        <div>
-          {!hasBracket&&<h3>Standings</h3>}
-          <p>{correctionsOpen?'The semifinal drops switched sides. Existing entrants can revise LB11–LB14 and the grand final until LB11 or LB12 starts or an admin closes edits.'
-            :locked?<time dateTime={data.challenge.lockedAt}>Locked {easternDeadline(data.challenge.lockedAt)}</time>
-            :'Entries close when the first playoff game starts or an admin closes them.'}</p>
-          <p>1 point per correct series winner · 3 for the grand final{locked?` · ${data.entryCount} entries`:''}</p>
-        </div>
-        {editable&&<div className="challenge-save">
-          <span aria-live="polite">{correctionsOpen?`${editableIds.length-missing} / ${editableIds.length} reopened picks`:`${count} / ${matches.length} picks`}</span>
-          <button type="button" className="ui-button-primary" disabled={busy||!draft||!count} onClick={save}>{busy?'Saving…':'Save bracket'}</button>
-        </div>}
-        {!signedIn&&correctionsOpen&&<a className="ui-button-primary" href="/api/auth/steam">Sign in to revise your picks</a>}
-        {!locked&&!signedIn&&!standings&&<a className="ui-button-primary" href="/api/auth/steam">Sign in with Steam to enter</a>}
+        {locked&&viewing&&<h3 ref={entryPanel} tabIndex={-1}>{viewing.name}{score&&` · Rank ${score.rank} · ${score.points} ${score.points===1?'point':'points'}`}</h3>}
+        {!hasBracket&&!entry&&<h3>Standings</h3>}
+        {standings&&!entry?rules:<details className="challenge-rules">
+          <summary>{correctionsOpen?'Picks reopened':locked?'Entries locked':'Entries open'} · Scoring &amp; deadlines</summary>
+          {rules}
+        </details>}
+        {editable&&<p className="challenge-note" role="status">{notice||(correctionsOpen
+          ?'LB11–LB14 and grand final only. Saved edits are public.'
+          :'Pick a winner in each series. Saved picks stay private until entries lock.')}</p>}
       </header>
-      {editable&&<p className="challenge-note" role="status">{notice||(correctionsOpen
-        ?'Review lower rounds 4–6 and the grand final. Earlier picks are locked. Saved changes are public.'
-        :'Click a team to advance it. Save your picks to finish later. Picks stay private until entries lock.')}</p>}
       {locked&&!correctionsOpen&&draft&&!standings&&<p role="status" className="challenge-note">Edits closed. Your last saved picks are shown.</p>}
       {(error||loadError)&&<p role="alert" className="playoff-error">{error||loadError}</p>}
       {standings&&!entry?<section className="challenge-standings" aria-label="Standings">
@@ -182,17 +195,13 @@ function Challenge({leagueId,user,resultsRevision,roundDueDates}) {
         :data.standings?.length?<table className="challenge-table">
           <thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Points</th></tr></thead>
           <tbody>{data.standings.map(row=><tr key={row.id}>
-            <td>{row.rank}</td><td><button type="button" disabled={busy}
-              onClick={()=>viewEntry(row)}>{row.name}{row.id===data.own?.id?' (you)':''}</button></td><td>{row.points}</td>
+            <td>{row.rank}</td><td><button type="button" className="challenge-action" disabled={busy}
+              onClick={()=>viewEntry(row)}>{row.name}{row.id===data.own?.id?' (you)':''}<ChevronRight size={14} aria-hidden="true"/></button></td><td>{row.points}</td>
           </tr>)}</tbody>
         </table>:<p className="challenge-note">No entries were submitted.</p>}
-      </section>:<section ref={entryPanel} tabIndex={-1} aria-label="Bracket picks" className="challenge-bracket">
-        {locked&&<div className="challenge-entry-heading">
-          <h3>{viewing.name}{score&&` · Rank ${score.rank} · ${score.points} ${score.points===1?'point':'points'}`}</h3>
-          {standings&&<button type="button" onClick={()=>switchView('standings')}>Back to standings</button>}
-        </div>}
-        <PlayoffBracketBoard bracket={bracket} predictions={predictions} roundDueDates={roundDueDates} teamSearch={teamSearch}
-          summary={champion&&<span>Champion pick · <strong>{champion.name}</strong></span>}
+      </section>:<section aria-label="Bracket picks" className="challenge-bracket">
+        <PlayoffBracketBoard compact highlightPaths bracket={bracket} predictions={predictions} roundDueDates={roundDueDates} teamSearch={teamSearch}
+          summary={champion&&<span title={champion.name}>Champion pick · <strong>{champion.name}</strong></span>}
           renderPrediction={(match,label)=><PredictedSeries bracket={bracket} match={match} label={label}
             onPick={editable&&(!locked||editableIds?.includes(match.id))?pick:null} busy={busy} actual={data.results?.[match.id]}/>}/>
       </section>}

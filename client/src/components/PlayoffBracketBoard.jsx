@@ -79,9 +79,10 @@ function MatchCard({match,bracket,detail={},labels,onSelect,selected,relation,di
   const click=event=>{if(onSelect&&!event.target.closest('a,button'))onSelect(match.id);};
   return <article className={`playoff-match${selected?' is-selected':''}${relation?' is-related':''}${dimmed?' is-dimmed':''}${result.complete?' is-complete':''}${game.live?' is-live':''}`}
     data-match-id={match.id} data-relation={highlightPaths?relation:undefined} onClick={click}
-    tabIndex={highlightPaths&&!game.seriesId&&!game.team1Id&&!game.team2Id?0:undefined}
+    tabIndex={highlightPaths&&!children&&!game.seriesId&&!game.team1Id&&!game.team2Id?0:undefined}
     onPointerEnter={event=>{if(event.pointerType!=='touch')onHover(match.id);}} onPointerLeave={()=>onHover(null)}
-    onFocus={()=>onFocus(match.id)} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))onFocus(null);}}>
+    onFocus={event=>{if(!children||event.target.matches(':focus-visible'))onFocus(match.id);}}
+    onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))onFocus(null);}}>
     {children??<OfficialSeries game={game} result={result} bracket={bracket} label={label} onSelect={onSelect} compact={compact}/>}
     {!compact&&<div className="playoff-match-path"><MatchPath game={game} labels={labels}/></div>}
   </article>;

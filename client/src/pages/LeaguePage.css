@@ -2,11 +2,11 @@
   container-type: inline-size;
 }
 @media (min-width: 768px) {
-  .league-page .playoff-view-tabs {
+  .league-page :is(.playoff-view-tabs, .challenge-tabs) {
     padding: 2px;
     gap: 3px !important;
   }
-  .league-page .playoff-view-tabs > .ui-tab {
+  .league-page :is(.playoff-view-tabs, .challenge-tabs) > .ui-tab {
     min-height: 28px !important;
     padding: 4px clamp(6px, 1vw - 3px, 10px) !important;
     font-size: 14px;
