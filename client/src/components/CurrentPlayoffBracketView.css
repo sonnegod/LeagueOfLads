@@ -125,3 +125,94 @@
   .is-swipeable :is(.playoff-match-meta,.playoff-match-path){margin-top:4px}
   .is-swipeable .playoff-match-path{padding-top:4px}
 }
+
+.playoff-view-tools { display: flex; gap: 8px; margin-left: auto; max-width: 350px; }
+.playoff-view-tools .playoff-search { flex: 1; }
+.playoff-view-tools button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--text);
+  padding: 0 10px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.playoff-view-tools button:hover { border-color: #60a5fa; }
+.playoff-view-tools button[aria-pressed=true] { background: #1d4ed8; border-color: #3b82f6; color: white; }
+.dashboard-dialog:has(.playoff-board) { width: 100%; max-height: 100dvh; border-radius: 0; }
+.dashboard-dialog:has(.playoff-board) > header { padding: 6px 12px; }
+.dashboard-dialog:has(.playoff-board) .dashboard-dialog-body { padding: 6px 12px; }
+.dashboard-dialog .playoff-view-tools { margin-bottom: 6px; }
+.dashboard-dialog .playoff-view-tools [aria-haspopup] { display: none; }
+.dashboard-dialog .playoff-team-name a { color: inherit; }
+
+/* Keep the official bracket compact without changing picks or the bracket editor. */
+.current-playoff-bracket:has(.playoff-view-tools) { row-gap: 5px; }
+.is-compact .playoff-branch { margin-bottom: 6px; }
+.is-compact .playoff-branch-heading { margin-bottom: 0; }
+.is-compact .playoff-rounds-scroll { padding-bottom: 0; }
+.is-compact .playoff-round > header { min-height: 0; padding: 1px 0 2px; margin-bottom: 2px; border: 0; }
+.is-compact .playoff-round-title { display: block; width: 100%; }
+.is-compact .playoff-round h4 { display: flex; gap: 8px; align-items: center; line-height: 15px; }
+.is-compact .playoff-round-due { font-size: 11px; font-weight: 500; }
+.is-compact .playoff-round-matches { gap: 12px; }
+.is-compact .playoff-match {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr 1fr;
+  min-height: var(--playoff-row-height, 74px);
+  padding: 2px 4px;
+  border-radius: 6px;
+}
+.is-compact .playoff-match-heading { margin: 0 2px; gap: 3px; line-height: 13px; }
+.is-compact .playoff-match-heading :is(strong, a, .playoff-status) { font-size: 10px; }
+.is-compact .playoff-match-heading a { display: flex; align-items: center; color: #93c5fd; font-weight: 700; text-decoration: none; }
+.is-compact .playoff-match-heading a:hover { text-decoration: underline; }
+.is-compact .playoff-team { min-height: 0; margin-top: 1px; padding: 0 5px; gap: 4px; border-radius: 3px; line-height: 15px; }
+.is-compact .playoff-team-name { gap: 3px; }
+.playoff-active-path { display: none; }
+@media (min-width: 768px) {
+  .playoff-active-path { display: flex; gap: 12px; font-size: 12px; line-height: 1.25; font-weight: 600; }
+  .playoff-board.is-tracing .playoff-match:not(.is-related) { opacity: .48; }
+}
+.playoff-active-path span:first-of-type { color: #6ee7b7; }
+.playoff-active-path span:last-of-type { color: #f87171; }
+.playoff-match[data-relation="source"] { --path-color: #93c5fd; }
+.playoff-match[data-relation="winner"] { --path-color: #6ee7b7; }
+.playoff-match[data-relation="loser"] { --path-color: #f87171; }
+.playoff-match[data-relation="current"] { --path-color: #f8fafc; background: #1e324d; }
+.playoff-board .playoff-match[data-relation] {
+  border-color: var(--path-color);
+  box-shadow: inset 0 0 0 1px var(--path-color), 0 0 10px color-mix(in srgb, var(--path-color) 28%, transparent);
+}
+
+@media (min-width: 768px) {
+  .is-compact .playoff-rounds {
+    display: grid;
+    width: 100%;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(150px, 1fr);
+    gap: 16px;
+  }
+  .is-compact .playoff-round { width: auto; min-width: 0; }
+  /* Leave room for navigation and round headers above the eight rows of a 16-team bracket. */
+  .playoff-board.is-compact { --playoff-row-height: clamp(48px, 12.5dvh - 44px, 84px); }
+  .dashboard-dialog .playoff-board.is-compact { --playoff-row-height: clamp(48px, 12.5dvh - 35px, 90px); }
+  .is-compact :is(.playoff-team-name, .playoff-score) { font-size: clamp(12px, 1.5dvh, 14px); }
+}
+
+@media (min-width: 768px) and (max-height: 759px) {
+  .playoff-view-tools input { padding-block: 7px; }
+  .is-compact .playoff-round-matches { gap: 10px; }
+  .is-compact .playoff-match { padding-block: 1px; }
+  .is-compact .playoff-match-heading { line-height: 12px; }
+}
+
+@media (max-width: 767px) {
+  .playoff-view-tools { max-width: none; }
+  .playoff-view-tools button { min-height: 40px; }
+}

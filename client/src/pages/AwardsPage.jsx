@@ -63,10 +63,12 @@ export default function AwardsPage() {
   const visibleCount = (['all', 'league'].includes(category) ? leagueRecords.length : 0)
     + (['all', 'heroes'].includes(category) ? heroes.length : 0) + (['all', 'champion'].includes(category) ? champions.length : 0);
   return <div className="ui-page awards-page">
-    <header className="awards-heading"><div className="awards-title"><Trophy size={30} aria-hidden="true" /><h1>Awards</h1></div>
-      <p>League champions and the players who hold our all-time records.</p></header>
-    <div className="ui-tabs awards-tabs" role="group" aria-label="Award category">{categories.map(([key, label]) =>
-      <button type="button" key={key} className="ui-tab" aria-pressed={category === key} onClick={() => setCategory(key)}>{label}</button>)}</div>
+    <header className="ui-tab-heading awards-heading">
+      <div className="awards-title"><Trophy size={23} aria-hidden="true" /><h1>Awards</h1></div>
+      <div className="ui-tabs" role="group" aria-label="Award category">{categories.map(([key, label]) =>
+        <button type="button" key={key} className="ui-tab" aria-pressed={category === key} onClick={() => setCategory(key)}>{label}</button>)}</div>
+      <p>League champions and the players who hold our all-time records.</p>
+    </header>
     <div className="awards-filters"><label htmlFor="awards-search">Search awards, heroes or players<input id="awards-search" type="search"
       placeholder="Award, hero, player name or account ID" value={search} onChange={e => setSearch(e.target.value)} /></label>
     </div>

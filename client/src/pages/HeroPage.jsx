@@ -39,20 +39,20 @@ export default function HeroPage() {
 
   return (
     <div className="ui-page">
-      {/* Dark page container to avoid white panels */}
-      <div className="ui-panel">
-        <h1 style={{ marginTop: 0 }}>
-          <HeroDisplay heroId={hero_id} heroName={hero[0]?.HeroName || hero_id} iconSize={64} link={false} />
+      <header className="ui-tab-heading">
+        <h1 className="hero-page-title">
+          <HeroDisplay heroId={hero_id} heroName={hero[0]?.HeroName || hero_id} iconSize={34} link={false} />
         </h1>
 
-        {/* Tabs */}
-        <div className="ui-tabs">
+        <div className="ui-tabs" role="group" aria-label="Hero sections">
           <button className="ui-tab" aria-pressed={activeTab === 'heroMatches'} onClick={() => setActiveTab('heroMatches')} style={activeTab === 'heroMatches' ? activeTabStyleDark : tabStyleDark}>Recent Matches</button>
           <button className="ui-tab" aria-pressed={activeTab === 'performance'} onClick={() => setActiveTab('performance')}>Performance</button>
           <button className="ui-tab" aria-pressed={activeTab === 'players'} onClick={() => setActiveTab('players')} style={activeTab === 'players' ? activeTabStyleDark : tabStyleDark}>Players</button>
           <button className="ui-tab" aria-pressed={activeTab === 'teams'} onClick={() => setActiveTab('teams')} style={activeTab === 'teams' ? activeTabStyleDark : tabStyleDark}>Teams</button>
           <button className="ui-tab" aria-pressed={activeTab === 'leagues'} onClick={() => setActiveTab('leagues')} style={activeTab === 'leagues' ? activeTabStyleDark : tabStyleDark}>Leagues</button>
         </div>
+      </header>
+      <div className="ui-panel">
 
         {/* Tab Content */}
         {activeTab === 'performance' && <React.Suspense fallback={<p role="status">Loading performance…</p>}>

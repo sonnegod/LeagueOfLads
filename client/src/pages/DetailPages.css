@@ -1,8 +1,6 @@
-.team-page-heading, .player-page-heading { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--ui-content-gap); }
+.team-page-heading, .player-page-heading { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
+.hero-page-title { display: flex; }
 .detail-page-filter {margin-bottom:var(--ui-content-gap);}
-/* Override the shared page heading margins; space belongs to the whole row. */
-.content .detail-page.team-detail-page .team-page-title > h1,
-.content .detail-page.player-detail-page .player-page-heading > h1 { margin: 0; }
 .team-page-captain {margin: var(--space-2) 0 0;color:var(--muted-text,#9ca3af);font-size:.9rem;}
 .dotabuff-link { display: inline-flex; align-items: center; justify-content: center;
   align-self: center; vertical-align: middle; line-height: 0;
@@ -91,21 +89,6 @@
     min-height: 44px;
     padding: var(--space-2) var(--space-3) !important;
     font-size: 16px;
-  }
-
-  .detail-page-tabs {
-    max-width: 100%;
-    gap: var(--space-2) !important;
-    overflow-x: auto;
-    padding-bottom: var(--space-1);
-    overscroll-behavior-inline: contain;
-  }
-
-  .detail-page-tabs button {
-    min-height: 44px;
-    flex: 0 0 auto;
-    padding: var(--space-2) var(--space-3) !important;
-    white-space: nowrap;
   }
 
   .detail-table-scroll {

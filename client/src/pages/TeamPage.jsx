@@ -118,12 +118,23 @@ export default function TeamPage() {
 
   return (
     <div className="detail-page team-detail-page" style={{ padding: '1rem' }}>
-      <div className="team-page-heading">
-        <div className="team-page-title"><h1>{teamName}</h1>
-          {roster?.SeasonStatus==='active'&&roster.CaptainId>0&&<p className="team-page-captain">Captain: <Link to={`/player/${roster.CaptainId}`}>{roster.CaptainName||`Player ${roster.CaptainId}`}</Link></p>}
+      <header className="ui-tab-heading">
+        <div className="team-page-heading">
+          <div className="team-page-title"><h1>{teamName}</h1>
+            {roster?.SeasonStatus==='active'&&roster.CaptainId>0&&<p className="team-page-captain">Captain: <Link to={`/player/${roster.CaptainId}`}>{roster.CaptainName||`Player ${roster.CaptainId}`}</Link></p>}
+          </div>
+          <DotabuffLink teamId={teamId} name={teamName} />
         </div>
-        <DotabuffLink teamId={teamId} name={teamName} />
-      </div>
+        {teamId && <div className="ui-tabs" role="group" aria-label="Team sections">
+          <button className="ui-tab" aria-pressed={activeTab === 'home'} onClick={() => setActiveTab('home')}>Home</button>
+          <button className="ui-tab" aria-pressed={activeTab === 'performance'} onClick={() => setActiveTab('performance')}>Performance</button>
+          <button className="ui-tab" aria-pressed={activeTab === 'recent'} onClick={() => setActiveTab('recent')}>Recent Series</button>
+          <button className="ui-tab" aria-pressed={activeTab === 'players'} onClick={() => setActiveTab('players')}>Players</button>
+          <button className="ui-tab" aria-pressed={activeTab === 'heroes'} onClick={() => setActiveTab('heroes')}>Heroes</button>
+          <button className="ui-tab" aria-pressed={activeTab === 'drafts'} onClick={() => setActiveTab('drafts')}>Drafts</button>
+        </div>}
+      </header>
+
       {(roster || teamId) && <TeamRosterHistory roster={roster || { TeamId: teamId }} leagueId={selectedLeague} />}
       {!teamId && <p>No matches recorded yet.</p>}
 
@@ -137,17 +148,6 @@ export default function TeamPage() {
           {updating && <span style={{ marginLeft: '0.75rem', color: '#9ca3af' }}>Updating...</span>}
         </div>
       )}
-
-      {/* Tab Buttons */}
-      {teamId && <div className="detail-page-tabs ui-tabs" style={{ display: 'flex', gap: '1rem', marginBottom: '1rem' }}>
-        <button className="ui-tab" aria-pressed={activeTab === 'home'} onClick={() => setActiveTab('home')}>Home</button>
-        <button className="ui-tab" aria-pressed={activeTab === 'performance'} onClick={() => setActiveTab('performance')}>Performance</button>
-        <button className="ui-tab" aria-pressed={activeTab === 'recent'} onClick={() => setActiveTab('recent')}>Recent Series</button>
-        <button className="ui-tab" aria-pressed={activeTab === 'players'} onClick={() => setActiveTab('players')}>Players</button>
-        {/*<button onClick={() => setActiveTab('averages')}>Averages</button>*/}
-        <button className="ui-tab" aria-pressed={activeTab === 'heroes'} onClick={() => setActiveTab('heroes')}>Heroes</button>
-        <button className="ui-tab" aria-pressed={activeTab === 'drafts'} onClick={() => setActiveTab('drafts')}>Drafts</button>
-      </div>}
 
       {/* Tab Content */}
       {teamId && activeTab === 'performance' && <Suspense fallback={<p role="status">Loading performance…</p>}>

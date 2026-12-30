@@ -13,7 +13,7 @@
 
 .navbar-content {
   display: grid;
-  grid-template-columns: var(--sidebar-width) 240px minmax(0, 1fr) auto;
+  grid-template-columns: var(--sidebar-width) auto minmax(0, 1fr) auto;
   grid-template-rows: minmax(0, 1fr);
   align-items: center;
   gap: 0;
@@ -59,30 +59,63 @@
 .navbar-title a { color: #f8fafc; text-decoration: none; }
 .navbar-title a:hover { color: #bfdbfe; }
 
-.navbar-search {
+.navbar-tools {
   grid-column: 2;
   grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
   margin: 0 16px;
 }
 
-.navbar-search form { margin: 0; }
-
-.search-input {
-  width: 100%;
-  min-height: 40px;
-  padding: .55rem .85rem;
-  border: 1px solid #475569;
+.navbar-search,
+.navbar-discord {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  border: 1px solid #334155;
   border-radius: 10px;
   box-sizing: border-box;
-  background: #020617;
+  background: #17243a;
+  color: #e2e8f0;
+  transition: width .2s ease, background-color .16s ease, border-color .16s ease;
+}
+
+.navbar-discord { flex: none; background: #5865f2; border-color: #7983f5; color: #fff; }
+.navbar-discord:hover { background: #4752c4; border-color: #a5b4fc; color: #fff; }
+.navbar-search { min-width: 0; }
+.navbar-search:hover { background: #1e3a5f; border-color: #60a5fa; }
+.navbar-search.is-open { width: 260px; background: #020617; border-color: #475569; }
+.navbar-search.is-open:focus-within { border-color: #60a5fa; box-shadow: 0 0 0 2px rgba(96, 165, 250, .25); }
+.navbar-search button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+.navbar-search .navbar-search-close { flex-basis: 32px; color: #94a3b8; }
+.navbar-search button:hover { color: #fff; }
+.navbar-search .search-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: #f1f5f9;
   font: inherit;
   font-size: .9rem;
 }
 
-.search-input::placeholder { color: #94a3b8; }
-.search-input:focus { border-color: #60a5fa; outline: 2px solid rgba(96, 165, 250, .35); outline-offset: 1px; }
+.navbar-search .search-input::placeholder { color: #94a3b8; }
+.navbar-search .search-input:focus-visible { outline: none; }
 
 .live-match-button,
 .user-info {
@@ -200,7 +233,7 @@
 }
 
 @media (min-width: 768px) and (max-width: 1279px) {
-  .navbar-content { grid-template-columns: var(--sidebar-width) 200px minmax(0, 1fr) auto; }
+  .navbar-search.is-open { width: 220px; }
   .live-match-label { font-size: 0; }
   .live-match-label::after { content: 'Live'; font-size: .8rem; }
   .steam-login-button img.steam-icon { width: 116px; }
@@ -216,11 +249,10 @@
 @media (max-width: 767px) {
   .navbar-content {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: 56px 46px;
-    grid-auto-rows: 64px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-rows: calc(var(--navbar-main-height) - 1px) auto;
     gap: 0 .5rem;
-    padding: 0 12px 5px;
+    padding: 0 10px;
   }
 
   .navbar-left { gap: .5rem; padding: 0; border-right: 0; }
@@ -245,22 +277,44 @@
   .navbar-menu-button[aria-expanded='true'] { border-color: #60a5fa; background: #1e3a5f; }
   .navbar-logo { width: 36px; height: 36px; }
   .navbar-title { font-size: 1rem; overflow: hidden; text-overflow: ellipsis; }
-  .navbar-search { grid-column: 1 / -1; grid-row: 2; width: 100%; min-width: 0; max-width: none; margin: 0; }
-  .search-input { min-height: 40px; font-size: 16px; }
-  .navbar-right { grid-column: 2; grid-row: 1; gap: .5rem; }
+  .navbar-tools { margin: 0; }
+  .navbar-search .search-input { font-size: 16px; }
+  .navbar-right { grid-column: 3; grid-row: 1; gap: .5rem; }
+  .navbar-content:has(.navbar-search.is-open) { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .navbar-content:has(.navbar-search.is-open) .navbar-title { display: none; }
+  .navbar-search.is-open { width: 100%; }
   .live-match-button { min-height: 40px; padding: .45rem .6rem; }
   .steam-login-button img.steam-icon { width: 116px; }
   .user-info { width: 42px; min-height: 42px; padding: .25rem; }
   .user-name, .dropdown-arrow { display: none; }
 }
 
-@media (max-width: 430px) {
+@media (max-width: 620px) {
+  .navbar-content:has(.navbar-search.is-open) .navbar-right { display: none; }
+  .navbar-content:has(.navbar-search.is-open) .navbar-tools { grid-column: 2 / -1; }
   .navbar-title { display: none; }
   .live-match-label { font-size: 0; }
   .live-match-label::after { content: 'Live'; font-size: .8rem; }
   .steam-login-button img.steam-icon { width: 104px; }
 }
 
+@media (max-width: 435px) {
+  .navbar-content, .navbar-tools, .navbar-right { column-gap: 5px; }
+  .steam-login-button img.steam-icon { width: clamp(80px, 25vw, 100px); }
+  .live-match-button { padding-inline: .4rem; gap: .3rem; }
+}
+
+@media (max-width: 409px) {
+  .navbar-content:has(.steam-login-button) .navbar-logo { display: none; }
+}
+
+@media (max-width: 359px) {
+  .navbar-content { padding-inline: 6px; }
+  .navbar-content, .navbar-tools, .navbar-right { column-gap: 4px; }
+  .navbar-menu-button { width: 38px; flex-basis: 38px; }
+  .navbar-logo { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .live-match-button, .user-info, .dropdown-arrow { transition: none; }
+  .live-match-button, .user-info, .dropdown-arrow, .navbar-search, .navbar-discord { transition: none; }
 }

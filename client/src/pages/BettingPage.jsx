@@ -66,14 +66,17 @@ function SportsbookPage() {
   function changeMarketView(value){setMarketView(value);setBefore(null);setPages([]);setData({markets:[]});}
   function changePreseasonGroup(value){setPreseasonGroup(value);setBefore(null);setPages([]);setData({markets:[]});}
   return <div className="ui-page sportsbook-page">
-    <header className="sportsbook-heading"><div><h1>League betting</h1><p>Series, player props, and season futures · Site points</p></div>
+    <header className="ui-tab-heading">
+      <h1>League betting</h1>
+      <div className="ui-tabs" role="group" aria-label="Betting sections">{[['markets','Markets'],['tickets','Your tickets'],['leaderboard','Leaderboard']].map(([key,label])=>
+        <button type="button" className="ui-tab" key={key} aria-pressed={tab===key} onClick={()=>setTab(key)}>{label}</button>)}</div>
       <div className="sportsbook-heading-actions">
         {user&&wallet&&<div className="sportsbook-wallet"><strong>{points(wallet.balance)}</strong><span>Season points</span></div>}
         <button type="button" disabled={loading} onClick={()=>setRefresh(r=>r+1)}>Refresh</button>
-      </div></header>
+      </div>
+      <p>Series, player props, and season futures · Site points</p>
+    </header>
     {meta?.localTesting&&<p className="sportsbook-test-banner" role="status"><strong>Local test betting</strong> · Development only. Test wallets and tickets are separate. Prices are available for testing and have not been approved for production.</p>}
-    <div className="ui-tabs" aria-label="Betting sections">{[['markets','Markets'],['tickets','Your tickets'],['leaderboard','Leaderboard']].map(([key,label])=>
-      <button type="button" className="ui-tab" key={key} aria-pressed={tab===key} onClick={()=>setTab(key)}>{label}</button>)}</div>
     {error&&<p role="alert" className="sportsbook-error">{error}</p>}
     {!season&&meta&&<p>No season is available yet.</p>}
     {tab==='markets'&&<div className="sportsbook-layout"><section>

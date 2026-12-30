@@ -6,8 +6,8 @@
 }
 .current-playoff-bracket > .ui-tabs { width: fit-content; margin: 0; }
 .current-playoff-bracket > .challenge-tabs { margin-left: auto; }
-.current-playoff-bracket > .playoff-search { margin-left: auto; flex: 1 1 150px; max-width: 215px; }
-.current-playoff-bracket > :not(.ui-tabs, .playoff-search) { flex: 0 0 100%; min-width: 0; }
+.current-playoff-bracket > .playoff-view-tools { flex: 1 1 260px; }
+.current-playoff-bracket > :not(.ui-tabs, .playoff-view-tools) { flex: 0 0 100%; min-width: 0; }
 @media (max-width: 420px) {
   .current-playoff-bracket > .ui-tabs .ui-tab { font-size: 13px; padding: 8px !important; }
 }

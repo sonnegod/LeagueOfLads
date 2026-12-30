@@ -15,21 +15,23 @@ export default function RecentsPage() {
 
   return (
     <div className="recents-page ui-page">
-      <h1>Recents</h1>
-      <nav className="ui-tabs recents-tabs" aria-label="Recent results">
-        <NavLink
-          to="/recents"
-          className="ui-tab"
-        >
-          Recent Series
-        </NavLink>
-        <NavLink
-          to="/recentMatches"
-          className="ui-tab"
-        >
-          Recent Matches
-        </NavLink>
-      </nav>
+      <header className="ui-tab-heading">
+        <h1>Recents</h1>
+        <nav className="ui-tabs recents-tabs" aria-label="Recent results">
+          <NavLink
+            to="/recents"
+            className="ui-tab"
+          >
+            Recent Series
+          </NavLink>
+          <NavLink
+            to="/recentMatches"
+            className="ui-tab"
+          >
+            Recent Matches
+          </NavLink>
+        </nav>
+      </header>
       <section className="recents-panel" aria-label={showingMatches ? 'Recent Matches' : 'Recent Series'}>
         {showingMatches ? <RecentMatchTable /> : leaguesLoading ? <div>Loading leagues...</div> : (
           leagueId ? <>

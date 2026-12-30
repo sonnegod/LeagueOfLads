@@ -15,6 +15,17 @@ import LeagueTeamsTab from "../components/LeagueTeamsTab";
 import './LeaguePage.css';
 const LeaguePerformance = React.lazy(() => import('../components/LeaguePerformance'));
 
+function LeagueHeader({ title, actions, children }) {
+  const season = title?.match(/^(League of Lads)\s+(Season\s+.+)$/i);
+  return <header className={`ui-tab-heading league-header${actions ? ' has-actions' : ''}`}>
+    {title && <h1 className="league-title">
+      {season ? <><span>{season[1]}</span> {season[2]}</> : title}
+    </h1>}
+    {children}
+    {actions}
+  </header>;
+}
+
 export default function LeaguePage({
   leagueIdOverride,
   stageTabsFirst = false,
@@ -22,7 +33,9 @@ export default function LeaguePage({
   alwaysShowGroups = false,
   showRecentSeries = true,
   showHighlights = false,
-  showHeading = true
+  showHeading = true,
+  heading,
+  headerActions
 }) {
   const { leagueId: routeLeagueId } = useParams();
   const leagueId = leagueIdOverride || routeLeagueId;
@@ -107,10 +120,13 @@ export default function LeaguePage({
     setExpandedHeroes(prev => ({ ...prev, [heroId]: !prev[heroId] }));
   }
 
-  if (loading) return <div>Loading league...</div>;
-  if (error) return <div role="alert"><p>{error}</p>
-    <button type="button" onClick={() => setLoadAttempt(attempt => attempt + 1)}>Retry</button></div>;
-  if (!data?.league?.length) return <div>League not found.</div>;
+  const title = showHeading ? heading || data?.league?.[0]?.LeagueName : null;
+  if (loading || error || !data?.league?.length) return <>
+    {title && <LeagueHeader title={title} actions={headerActions} />}
+    {error ? <div role="alert"><p>{error}</p>
+      <button type="button" onClick={() => setLoadAttempt(attempt => attempt + 1)}>Retry</button></div>
+      : <div>{loading ? 'Loading league...' : 'League not found.'}</div>}
+  </>;
 
   const { league, matchesWithPlayers, players, heroesWithPlayers, teams } = data;
 
@@ -144,22 +160,21 @@ export default function LeaguePage({
 
   return (
     <div className="league-page" style={{ padding: "1rem", overflowX: activeTab === 'group' ? 'clip' : 'auto' }}>
-      {showHeading && <h1>{league[0].LeagueName}</h1>}
+      <LeagueHeader title={title} actions={headerActions}>
+        <div className="league-page-tabs ui-tabs">
+          <button className="ui-tab" aria-pressed={activeTab === "home"} onClick={() => setActiveTab("home")} style={activeTab === "home" ? activeTabStyle : tabStyle}>Home</button>
+          {showGroups && <button className="ui-tab" aria-pressed={activeTab === "group"} onClick={() => setActiveTab("group")} style={activeTab === "group" ? activeTabStyle : tabStyle}>Groups</button>}
+          <button className="ui-tab" aria-pressed={activeTab === "teams"} onClick={() => setActiveTab("teams")} style={activeTab === "teams" ? activeTabStyle : tabStyle}>Teams</button>
+          <button className="ui-tab" aria-pressed={activeTab === "series"} onClick={() => setActiveTab("series")} style={activeTab === "series" ? activeTabStyle : tabStyle}>Series</button>
+          {showSchedule && <button className="ui-tab" aria-pressed={activeTab === 'schedule'} onClick={() => setActiveTab('schedule')}>Schedule</button>}
+          {stageTabsFirst && stageButtons}
+          <button className="ui-tab" aria-pressed={activeTab === "performance"} onClick={() => setActiveTab("performance")}>Performance</button>
+          {!stageTabsFirst && stageButtons}
+          <button className="ui-tab" aria-pressed={activeTab === "players"} onClick={() => setActiveTab("players")} style={activeTab === "players" ? activeTabStyle : tabStyle}>Players</button>
+          <button className="ui-tab" aria-pressed={activeTab === "heroes"} onClick={() => setActiveTab("heroes")} style={activeTab === "heroes" ? activeTabStyle : tabStyle}>Heroes</button>
+        </div>
+      </LeagueHeader>
       {showHighlights && <LeagueHighlightsFeed key={leagueId} leagueId={leagueId} />}
-
-      {/* Tabs */}
-      <div className="league-page-tabs ui-tabs">
-        <button className="ui-tab" aria-pressed={activeTab === "home"} onClick={() => setActiveTab("home")} style={activeTab === "home" ? activeTabStyle : tabStyle}>Home</button>
-        {showGroups && <button className="ui-tab" aria-pressed={activeTab === "group"} onClick={() => setActiveTab("group")} style={activeTab === "group" ? activeTabStyle : tabStyle}>Groups</button>}
-        <button className="ui-tab" aria-pressed={activeTab === "teams"} onClick={() => setActiveTab("teams")} style={activeTab === "teams" ? activeTabStyle : tabStyle}>Teams</button>
-        <button className="ui-tab" aria-pressed={activeTab === "series"} onClick={() => setActiveTab("series")} style={activeTab === "series" ? activeTabStyle : tabStyle}>Series</button>
-        {showSchedule && <button className="ui-tab" aria-pressed={activeTab === 'schedule'} onClick={() => setActiveTab('schedule')}>Schedule</button>}
-        {stageTabsFirst && stageButtons}
-        <button className="ui-tab" aria-pressed={activeTab === "performance"} onClick={() => setActiveTab("performance")}>Performance</button>
-        {!stageTabsFirst && stageButtons}
-        <button className="ui-tab" aria-pressed={activeTab === "players"} onClick={() => setActiveTab("players")} style={activeTab === "players" ? activeTabStyle : tabStyle}>Players</button>
-        <button className="ui-tab" aria-pressed={activeTab === "heroes"} onClick={() => setActiveTab("heroes")} style={activeTab === "heroes" ? activeTabStyle : tabStyle}>Heroes</button>
-      </div>
 
       {/* Home Tab */}
       {activeTab === 'performance' && <React.Suspense fallback={<p role="status">Loading performance…</p>}>

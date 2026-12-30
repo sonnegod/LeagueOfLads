@@ -1,9 +1,6 @@
 .awards-page { max-width: 1600px; }
-.awards-heading { margin-bottom: 22px; }
 .awards-title { display: flex; align-items: center; gap: 12px; color: #fcd778; }
-.awards-title h1 { margin-bottom: 0 !important; }
 .awards-heading p, .awards-muted { color: var(--muted-text, #94a3b8); }
-.awards-tabs { margin-bottom: 18px; }
 .awards-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; margin-bottom: 24px; }
 .awards-filters label { display: grid; gap: 7px; flex: 1 1 280px; max-width: 650px; }
 .awards-filters input, .awards-filters select { width: 100%; box-sizing: border-box; }
@@ -42,7 +39,5 @@
 .awards-team { display: inline-block; font-weight: 700; margin: 2px 0 18px; }
 @media (max-width: 767px) {
   .awards-record-grid { grid-template-columns: 1fr; }
-  .awards-tabs { max-width: 100%; }
-  .awards-page .ui-tabs { flex-wrap: wrap; }
   .awards-title { gap: 8px; }
 }

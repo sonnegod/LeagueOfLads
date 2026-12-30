@@ -97,11 +97,25 @@ export default function PlayerPage() {
 
   return (
     <div className='p-4 detail-page player-detail-page'>
-      <div className="player-page-heading">
-        <h1>{playerStats[0]?.PlayerName || player_id}</h1>
-        <PlayerChampionshipTrophies awards={currentAwards?.awards || []} />
-        <DotabuffLink playerId={player_id} name={playerStats[0]?.PlayerName || player_id} />
-      </div>
+      <header className="ui-tab-heading">
+        <div className="player-page-heading">
+          <h1>{playerStats[0]?.PlayerName || player_id}</h1>
+          <PlayerChampionshipTrophies awards={currentAwards?.awards || []} />
+          <DotabuffLink playerId={player_id} name={playerStats[0]?.PlayerName || player_id} />
+        </div>
+        <div className="ui-tabs" role="group" aria-label="Player sections">
+          <button className="ui-tab" aria-pressed={activeTab === 'home'} onClick={() => setActiveTab('home')} style={activeTab === 'home' ? activeTabStyle : tabStyle}>Home</button>
+          <button className="ui-tab" aria-pressed={activeTab === 'performance'} onClick={() => setActiveTab('performance')}>Performance</button>
+          <button className="ui-tab" aria-pressed={activeTab === 'season'} onClick={() => setActiveTab('season')} style={activeTab === 'season' ? activeTabStyle : tabStyle}>Season Stats</button>
+          <button className="ui-tab" aria-pressed={activeTab === 'allMatches'} onClick={() => setActiveTab('allMatches')} style={activeTab === 'allMatches' ? activeTabStyle : tabStyle}>Total Matches</button>
+          <button className="ui-tab" aria-pressed={activeTab === 'heroes'} onClick={() => setActiveTab('heroes')} style={activeTab === 'heroes' ? activeTabStyle : tabStyle}>Heroes</button>
+          <button className="ui-tab" aria-pressed={activeTab === 'teammates'} onClick={() => {
+            setActiveTab('teammates');
+          }} style={activeTab === 'teammates' ? activeTabStyle : tabStyle}>Teammates</button>
+          <button className="ui-tab" aria-pressed={activeTab === 'teams'} onClick={() => setActiveTab('teams')} style={activeTab === 'teams' ? activeTabStyle : tabStyle}>Teams</button>
+          <button className="ui-tab" aria-pressed={activeTab === 'awards'} onClick={() => setActiveTab('awards')} style={activeTab === 'awards' ? activeTabStyle : tabStyle}>Awards</button>
+        </div>
+      </header>
 
       <PlayerAwardHighlights awards={selectedAwards} loading={!currentAwards} error={currentAwards?.error}
         onViewAll={() => setActiveTab('awards')} />
@@ -115,20 +129,6 @@ export default function PlayerPage() {
           />
         </div>
       )}
-
-      {/* Tabs */}
-      <div className='flex gap-2 mb-4 detail-page-tabs ui-tabs'>
-        <button className="ui-tab" aria-pressed={activeTab === 'home'} onClick={() => setActiveTab('home')} style={activeTab === 'home' ? activeTabStyle : tabStyle}>Home</button>
-        <button className="ui-tab" aria-pressed={activeTab === 'performance'} onClick={() => setActiveTab('performance')}>Performance</button>
-        <button className="ui-tab" aria-pressed={activeTab === 'season'} onClick={() => setActiveTab('season')} style={activeTab === 'season' ? activeTabStyle : tabStyle}>Season Stats</button>
-        <button className="ui-tab" aria-pressed={activeTab === 'allMatches'} onClick={() => setActiveTab('allMatches')} style={activeTab === 'allMatches' ? activeTabStyle : tabStyle}>Total Matches</button>
-        <button className="ui-tab" aria-pressed={activeTab === 'heroes'} onClick={() => setActiveTab('heroes')} style={activeTab === 'heroes' ? activeTabStyle : tabStyle}>Heroes</button>
-        <button className="ui-tab" aria-pressed={activeTab === 'teammates'} onClick={() => {
-          setActiveTab('teammates');
-        }} style={activeTab === 'teammates' ? activeTabStyle : tabStyle}>Teammates</button>
-        <button className="ui-tab" aria-pressed={activeTab === 'teams'} onClick={() => setActiveTab('teams')} style={activeTab === 'teams' ? activeTabStyle : tabStyle}>Teams</button>
-        <button className="ui-tab" aria-pressed={activeTab === 'awards'} onClick={() => setActiveTab('awards')} style={activeTab === 'awards' ? activeTabStyle : tabStyle}>Awards</button>
-      </div>
 
       {/* Tab content */}
       {activeTab === 'performance' && <Suspense fallback={<p role="status">Loading performance…</p>}>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, ClipboardList } from 'lucide-react';
 import LeaguePage from './LeaguePage';
 import HeroDisplay from '../components/HeroDisplay';
 import LeagueContentDashboard from '../components/LeagueContentDashboard';
@@ -12,6 +12,26 @@ import './Home.css';
 function Record({ label, value }) {
   if (!value) return null;
   return <div className="home-champion-stat"><strong>{value.wins}-{value.losses}</strong><span>{label}</span></div>;
+}
+
+function SurveyLinks({ surveys, inline = false }) {
+  const [showList, setShowList] = useState(false);
+  if (!surveys.length) return null;
+  const links = <section className="home-survey-banners" aria-label="Open surveys">
+    {surveys.map(survey => <Link className="home-survey-banner" key={survey.id} to={`/surveys/${survey.id}`}
+      title={`${survey.title} · Closes ${surveyDate(survey.closesAt)}`}>
+      <span className="home-survey-copy"><strong>{survey.title}</strong>
+        <small>Closes <time dateTime={survey.closesAt}>{surveyDate(survey.closesAt)}</time></small></span>
+      <span className="home-survey-cta"><span>Take survey</span><ArrowRight size={16} aria-hidden="true" /></span>
+    </Link>)}
+  </section>;
+  if (!inline || surveys.length === 1) return links;
+  return <>
+    <button type="button" className="home-survey-list-button" aria-haspopup="dialog" onClick={() => setShowList(true)}>
+      <ClipboardList size={16} aria-hidden="true" /> {surveys.length} open surveys
+    </button>
+    {showList && <DashboardDialog title="Open surveys" onClose={() => setShowList(false)}>{links}</DashboardDialog>}
+  </>;
 }
 
 export default function Home() {
@@ -61,19 +81,10 @@ export default function Home() {
   </div>;
 
   return <div className={`ui-page home-page${showChampion ? ' home-page-champion' : ''}`}>
-    <header className={`home-toolbar${showSurveys ? ' has-open-surveys' : ''}`}>
+    {!home.activeLeagueId && <header className={`home-toolbar${showSurveys ? ' has-open-surveys' : ''}`}>
       <h1 className="home-season-title">{home.leagueName || 'League of Lads'}</h1>
-      {showSurveys && <section className="home-survey-banners" aria-label="Open surveys">
-        {openSurveys.map(survey => <Link className="home-survey-banner" key={survey.id} to={`/surveys/${survey.id}`}>
-          <span className="home-survey-copy"><strong>{survey.title}</strong>
-            <small>Closes <time dateTime={survey.closesAt}>{surveyDate(survey.closesAt)}</time></small></span>
-          <span className="home-survey-cta">Take survey <ArrowRight size={17} aria-hidden="true" /></span>
-        </Link>)}
-      </section>}
-      <a className="home-discord-button" href="https://discord.gg/Ua6Raevr6u" target="_blank" rel="noopener noreferrer">
-        Join our Discord
-      </a>
-    </header>
+      <SurveyLinks surveys={openSurveys} />
+    </header>}
     <div className="home-announcements">
     {home.signup && <section className="home-signup-hero home-signup-ribbon">
       <div className="home-signup-copy"><p className="home-eyebrow">Signups are open</p>
@@ -142,7 +153,9 @@ export default function Home() {
       </div>}
     </section></DashboardDialog>}
     {leagueId ? <LeaguePage key={leagueId} leagueIdOverride={leagueId}
-      stageTabsFirst defaultToCurrentStage alwaysShowGroups showRecentSeries={false} showHeading={false} />
+      stageTabsFirst defaultToCurrentStage alwaysShowGroups showRecentSeries={false}
+      showHeading={Boolean(home.activeLeagueId)} heading={home.leagueName}
+      headerActions={home.activeLeagueId && showSurveys ? <SurveyLinks surveys={openSurveys} inline /> : null} />
       : <div className="home-offseason-empty">
         <h2>{home.signup ? 'The next league is taking shape' : 'No active league yet'}</h2>
         <p>{home.signup ? 'League details will appear here once the season is ready.'

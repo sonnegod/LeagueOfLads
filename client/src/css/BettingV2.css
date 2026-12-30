@@ -5,6 +5,9 @@
 .sportsbook-toolbar {justify-content:flex-start;margin: var(--space-6) 0;}.sportsbook-page label {display:grid;gap: var(--space-2);font-size:.85rem;}.sportsbook-filters {align-items:end;justify-content:flex-start;gap:var(--ui-control-gap);margin-bottom:var(--ui-content-gap);}
 .sportsbook-filters:empty {display:none;}.sportsbook-filters label:last-child {flex:1;min-width:180px;}
 .sportsbook-heading-actions {display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap: var(--space-4);margin-left:auto;}
+@media (max-width: 767px) {
+  .sportsbook-page > .ui-tab-heading > :is(h1, .sportsbook-heading-actions) { order: -1; }
+}
 .sportsbook-layout {display:grid;grid-template-columns:minmax(0,1fr) 300px;gap: var(--ui-content-gap);align-items:start;}.sportsbook-markets {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:var(--ui-content-gap);}
 .sportsbook-market,.sportsbook-slip,.betting-admin-widget {padding: var(--space-4);border:1px solid #334155;border-radius:12px;background:#0f172a;min-width:0;}.sportsbook-market h2 {font-size:1.05rem;margin: var(--space-3) 0;}.sportsbook-market-meta,.sportsbook-market small,.sportsbook-notice {color:#94a3b8;font-size:.75rem;}.sportsbook-market small {display:block;margin-top: var(--space-3);}
 .sportsbook-selections {display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap: var(--space-2);margin-top: var(--space-3);}.sportsbook-selections button {display:flex;justify-content:space-between;align-items:center;gap: var(--space-3);text-align:left;font-size:.82rem;padding: var(--space-3);}.sportsbook-selections button[aria-pressed=true] {background:#1d4ed8!important;border-color:#60a5fa!important;}.sportsbook-selections strong {color:#93c5fd;}

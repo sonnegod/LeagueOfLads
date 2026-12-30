@@ -85,7 +85,7 @@ main {
 
 @media (max-width: 767px) {
   :root {
-    --navbar-main-height: 108px;
+    --navbar-main-height: 60px;
   }
 
   h1 {
