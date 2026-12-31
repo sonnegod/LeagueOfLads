@@ -1,15 +1,59 @@
-export function seriesMatchesForDisplay(series) {
-  return series.flatMap(item => (item.seriesMatches || []).map(match => ({
+function matchForDisplay(match) {
+  return {
     ...match,
-    SeriesId: item.SeriesId,
     RadiantTeamId: match.rad_team_id,
     RadiantTeamName: match.rad_team_name,
     DireTeamId: match.dire_team_id,
     DireTeamName: match.dire_team_name,
+  };
+}
+
+export function seriesMatchesForDisplay(series) {
+  return series.flatMap(item => (item.seriesMatches || []).map(match => ({
+    ...matchForDisplay(match),
+    SeriesId: item.SeriesId,
   })));
 }
 
-export function groupLeagueSeries(series, matches) {
+const easternDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' });
+
+function compareMatchIds(a, b) {
+  return Number(a.MatchId) - Number(b.MatchId);
+}
+
+function comparePlayed(a, b) {
+  if (a.startedAt && b.startedAt) return a.startedAt - b.startedAt || compareMatchIds(a, b);
+  if (a.playedOn && b.playedOn && a.playedOn !== b.playedOn) return a.playedOn.localeCompare(b.playedOn);
+  // Some legacy games have no date at all. Match IDs still give their relative order.
+  return compareMatchIds(a, b);
+}
+
+export function teamResultsForDisplay(series, teamMatches) {
+  // The team query supplies play times, while the series query supplies membership.
+  const games = new Map(seriesMatchesForDisplay(series).map(match => [String(match.MatchId), match]));
+  for (const match of teamMatches) {
+    const id = String(match.MatchId);
+    games.set(id, matchForDisplay({ ...games.get(id), ...match }));
+  }
+  for (const game of games.values()) {
+    // Older DatePlayed values are calendar dates in Eastern time, not UTC timestamps.
+    if (game.StartTimeUtc > 0) game.startedAt = game.StartTimeUtc * 1000;
+    else if (game.DatePlayed?.length > 10) game.startedAt = Date.parse(game.DatePlayed);
+    game.playedOn = game.startedAt ? easternDate.format(game.startedAt) : game.DatePlayed;
+  }
+
+  const grouped = groupLeagueSeries(series, games.values(), comparePlayed);
+  const results = [
+    ...grouped.series.map(item => {
+      const latest = item.matches.at(-1);
+      return { series: item, latest: { ...latest, playedOn: latest.playedOn || item.DateCreated } };
+    }),
+    ...grouped.ungroupedMatches.map(match => ({ match, latest: match })),
+  ];
+  return results.sort((a, b) => comparePlayed(b.latest, a.latest));
+}
+
+export function groupLeagueSeries(series, matches, compareMatches = compareMatchIds) {
   const byId = new Map(series.map(item => [String(item.SeriesId), { ...item, matches: [] }]));
   const ungroupedMatches = [];
   for (const match of matches) {
@@ -19,7 +63,7 @@ export function groupLeagueSeries(series, matches) {
   }
 
   const groups = [...byId.values()].filter(item => item.matches.length > 0).map(item => {
-    item.matches.sort((a, b) => Number(a.MatchId) - Number(b.MatchId));
+    item.matches.sort(compareMatches);
     let team1Wins = 0;
     let team2Wins = 0;
     for (const match of item.matches) {

@@ -1,7 +1,6 @@
 import { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import LeagueSeriesTab from '../components/LeagueSeriesTab';
-import { seriesMatchesForDisplay } from '../utils/leagueSeries';
+import TeamRecentMatches from '../components/TeamRecentMatches';
 import TeamPlayers from '../components/TeamPlayers';
 import LeagueFilter from '../components/LeagueFilter';
 import HeroDisplay from '../components/HeroDisplay';
@@ -133,7 +132,7 @@ export default function TeamPage() {
         {teamId && <div className="ui-tabs" role="group" aria-label="Team sections">
           <button className="ui-tab" aria-pressed={activeTab === 'home'} onClick={() => setActiveTab('home')}>Home</button>
           <button className="ui-tab" aria-pressed={activeTab === 'performance'} onClick={() => setActiveTab('performance')}>Performance</button>
-          <button className="ui-tab" aria-pressed={activeTab === 'recent'} onClick={() => setActiveTab('recent')}>Recent Series</button>
+          <button className="ui-tab" aria-pressed={activeTab === 'recent'} onClick={() => setActiveTab('recent')}>Recent Series &amp; Games</button>
           <button className="ui-tab" aria-pressed={activeTab === 'players'} onClick={() => setActiveTab('players')}>Players</button>
           <button className="ui-tab" aria-pressed={activeTab === 'heroes'} onClick={() => setActiveTab('heroes')}>Heroes</button>
           <button className="ui-tab" aria-pressed={activeTab === 'drafts'} onClick={() => setActiveTab('drafts')}>Drafts</button>
@@ -168,8 +167,8 @@ export default function TeamPage() {
           players={players}
         />
       )}
-      {teamId && activeTab === 'recent' && <LeagueSeriesTab key={`${teamId}:${selectedLeague}`}
-        series={series} matches={seriesMatchesForDisplay(series)} />}
+      {teamId && activeTab === 'recent' && <TeamRecentMatches key={`${teamId}:${selectedLeague}`}
+        series={series} matches={matches} />}
       {teamId && activeTab === 'players' && <div className="detail-table-scroll"><TeamPlayers teamId={teamId} leagueId={selectedLeague} /></div>}
       {/*activeTab === 'averages' && <TeamAverages teamId={teamId} />*/}
       {teamId && activeTab === 'heroes' && (

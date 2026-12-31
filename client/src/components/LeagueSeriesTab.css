@@ -37,6 +37,10 @@
   font-size: .8rem;
 }
 
+.league-game-time {
+  white-space: nowrap;
+}
+
 .league-series-team {
   overflow-wrap: anywhere;
   font-weight: 600;
@@ -64,6 +68,13 @@
 .league-series-detail-link {
   display: inline-block;
   margin: 4px 0 12px;
+}
+
+.league-game-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  padding: 8px 0;
 }
 
 .league-series-table-scroll {
@@ -288,5 +299,15 @@
 
   .league-series-content {
     padding: 0 8px 8px;
+  }
+
+  .league-series-content > .league-match-info {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .league-series-content > .league-match-info .league-match-draft-panel {
+    max-width: 200px;
+    justify-self: center;
+    width: 100%;
   }
 }

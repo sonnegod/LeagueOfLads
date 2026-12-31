@@ -4,8 +4,7 @@ import HeroDisplay from "./HeroDisplay";
 import DotabuffLink from './DotabuffLink';
 import {teamRosterGroups} from '../utils/rosterDisplayMembers';
 import TeamStandIns from './TeamStandIns';
-import LeagueSeriesTab from './LeagueSeriesTab';
-import { seriesMatchesForDisplay } from '../utils/leagueSeries';
+import TeamRecentMatches from './TeamRecentMatches';
 
 const PLAYER_LEADER_MIN_GAMES = 5;
 
@@ -26,7 +25,6 @@ export default function TeamHomeTab({
   const topGpmPlayers = getStatLeaders(teamPlayers, "AvgGPM");
   const topHeroes = getTopHeroes(teamHeroes);
   const bestWinRateHeroes = getBestWinRateHeroes(teamHeroes);
-  const recentSeries = series.slice(0, 6);
 
   if (!teamId) return <RosterCard roster={roster} />;
 
@@ -87,12 +85,8 @@ export default function TeamHomeTab({
       </div>
 
       <section style={panelStyle}>
-        <h3 style={sectionHeaderStyle}>Recent Series</h3>
-        {recentSeries.length > 0 ? (
-          <LeagueSeriesTab series={recentSeries} matches={seriesMatchesForDisplay(recentSeries)} />
-        ) : (
-          <EmptyState>No recent series available.</EmptyState>
-        )}
+        <h3 style={sectionHeaderStyle}>Recent Series &amp; Games</h3>
+        <TeamRecentMatches series={series} matches={teamMatches} />
       </section>
     </div>
   );

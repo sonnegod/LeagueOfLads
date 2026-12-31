@@ -2172,7 +2172,8 @@ class DBInstance {
 
     getTeamRecentMatches(teamId,leagueId) {
         let query = `
-            SELECT ml.MatchId, radTeam.TeamName as rad_team_name, mt.TeamRad as rad_team_id,
+            SELECT ml.MatchId, ml.DatePlayed, mt.StartTimeUtc,
+                radTeam.TeamName as rad_team_name, mt.TeamRad as rad_team_id,
                 direTeam.TeamName as dire_team_name, mt.TeamDire as dire_team_id,
                 CASE 
                     WHEN mt.WinnerId = mt.TeamRad THEN 'r'
