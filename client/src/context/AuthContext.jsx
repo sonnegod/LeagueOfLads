@@ -12,13 +12,13 @@ export function AuthProvider({ children }) {
         if (res.ok) return res.json();
         throw new Error('Not logged in');
       })
-      .then(
-        userData => {
-        const accountId = steamId64ToAccountId(userData.steamid); // assumes field is 'steamId'
-        setUser({ ...userData, accountId });
-    })
-    .catch(() => setUser(null))
-    .finally(() => setLoading(false));
+      .then(userData => {
+        const accountId = steamId64ToAccountId(userData.steamid);
+        const leagueName = userData.leagueName == null ? null : String(userData.leagueName);
+        setUser({ ...userData, accountId, leagueName });
+      })
+      .catch(() => setUser(null))
+      .finally(() => setLoading(false));
   }, []);
 
   function logout() {

@@ -9,12 +9,28 @@ const first='2026-10-19T12:00:00.000Z';
 const later='2026-10-20T12:00:00.000Z';
 function fixture(identityColumn='SteamID') {
   const db=new Database(':memory:');
-  db.exec(`CREATE TABLE PlayerInfo(PlayerId INTEGER PRIMARY KEY,PlayerName TEXT NOT NULL,LastDateChanged TEXT);
+  db.exec(`CREATE TABLE PlayerInfo(PlayerId INTEGER PRIMARY KEY,PlayerName STRING(40) NOT NULL,LastDateChanged TEXT);
     CREATE TABLE Logins(UID INTEGER PRIMARY KEY AUTOINCREMENT,Username TEXT NOT NULL,${identityColumn} INTEGER NOT NULL UNIQUE,LastLoginDate TEXT NOT NULL);
     INSERT INTO Logins VALUES(77,'Existing Steam user',77,'2026-10-01T00:00:00.000Z');
     INSERT INTO PlayerInfo VALUES(1,'Recorded league name',NULL),(2,'Other player',NULL),(77,'Existing player',NULL);`);
   ensurePlayerLoginSchema(db);return db;
 }
+
+test('numeric league names stay text at login and confirming them does not use a name change',()=>{
+  const db=fixture();try {
+    for(const [id,name] of [[1,'12345'],[2,'0']]){
+      recordPlayerLogin(db,id,'Steam name',first);
+      db.prepare('UPDATE PlayerInfo SET PlayerName=?,LastDateChanged=? WHERE PlayerId=?').run(name,first,id);
+      assert.equal(db.prepare('SELECT typeof(PlayerName) FROM PlayerInfo WHERE PlayerId=?').pluck().get(id),'integer');
+      assert.equal(getPlayerLoginState(db,id).leagueName,name);
+      const confirmed=confirmPlayerName(db,id,name,new Date(later));
+      assert.equal(confirmed.success,true);
+      assert.equal(confirmed.name,name);
+      assert.equal(getPlayerLoginState(db,id).nameConfirmation.required,false);
+      assert.equal(db.prepare('SELECT LastDateChanged FROM PlayerInfo WHERE PlayerId=?').pluck().get(id),first);
+    }
+  }finally{db.close();}
+});
 
 test('startup migrates AccountId login tables without losing identities, timestamps or unique upserts',()=>{
   const db=fixture('AccountId');try {

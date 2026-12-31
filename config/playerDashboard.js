@@ -36,7 +36,7 @@ const appearances = `WITH ranked AS (
 )`;
 
 export function getPlayerDashboard(db, accountId) {
-  const player = db.prepare('SELECT PlayerId, PlayerName, LastDateChanged FROM PlayerInfo WHERE PlayerId = ?').get(accountId);
+  const player = db.prepare('SELECT PlayerId, CAST(PlayerName AS TEXT) AS PlayerName, LastDateChanged FROM PlayerInfo WHERE PlayerId = ?').get(accountId);
   const league = db.prepare('SELECT LeagueId, LeagueName FROM LeagueInfo WHERE Active = 1 ORDER BY LeagueId DESC LIMIT 1').get();
   const seasonSummary = league ? db.prepare(`${appearances}
     SELECT COUNT(*) AS games, COALESCE(SUM(Winner = 1), 0) AS wins, COALESCE(SUM(Winner = 0), 0) AS losses,
@@ -54,7 +54,7 @@ export function getPlayerDashboard(db, accountId) {
     JOIN LeagueSeasons s ON s.SeasonId=t.SeasonId
     LEFT JOIN LeagueRosterEntries e ON e.TeamSubmissionId=t.TeamSubmissionId AND e.LeagueId=s.ExternalLeagueId
     WHERE r.PlayerId=? AND s.Status='active' ORDER BY t.TeamSubmissionId`).all(accountId);
-  const teammates = teams.length ? db.prepare(`SELECT t.TeamSubmissionId, r.PlayerId, p.PlayerName, r.Slot
+  const teammates = teams.length ? db.prepare(`SELECT t.TeamSubmissionId, r.PlayerId, CAST(p.PlayerName AS TEXT) AS PlayerName, r.Slot
     FROM TeamRosterPlayers r JOIN SeasonTeams t ON t.TeamSubmissionId=r.TeamSubmissionId
     JOIN LeagueSeasons s ON s.SeasonId=t.SeasonId
     LEFT JOIN PlayerInfo p ON p.PlayerId=r.PlayerId

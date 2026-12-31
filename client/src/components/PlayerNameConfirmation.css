@@ -1,5 +1,6 @@
 .player-name-confirmation {box-sizing:border-box;width:min(520px,calc(100vw - 2rem));max-height:calc(100dvh - 2rem);margin:auto;padding:1.75rem;border:1px solid #475569;border-radius:16px;background:#0f172a;color:#f1f5f9;box-shadow:0 20px 80px #0008;overflow-y:auto;}
 .player-name-confirmation::backdrop {background:#020617c9;backdrop-filter:blur(3px);}
+.player-name-confirmation-fallback {display:block;position:fixed;z-index:1100;top:1rem;left:0;right:0;max-height:calc(100vh - 2rem);}
 .player-name-confirmation .player-name-confirmation-welcome {margin:0 0 .75rem;color:#93c5fd;font-size:.72rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;}
 .player-name-confirmation h2 {margin:0 0 1rem;font-size:1.5rem;line-height:1.25;font-weight:750;}
 .player-name-confirmation p {font-size:.85rem;line-height:1.6;color:#cbd5e1;}

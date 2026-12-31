@@ -4,7 +4,7 @@ import './PlayerNameConfirmation.css';
 
 export default function PlayerNameConfirmation() {
   const {user,setUser}=useAuth();
-  const name=user?.leagueName||user?.personaname||'';
+  const name=String(user?.leagueName||user?.personaname||'');
   const [editing,setEditing]=useState(!name.trim()||name.trim().length>40);
   const [value,setValue]=useState(name),[dismissed,setDismissed]=useState(false);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[serverCooldown,setServerCooldown]=useState(null);
@@ -15,6 +15,11 @@ export default function PlayerNameConfirmation() {
   useEffect(()=>{
     const dialog=dialogRef.current;
     if(!visible||!dialog)return;
+    if(typeof dialog.showModal!=='function'){
+      dialog.setAttribute('open','');
+      dialog.classList.add('player-name-confirmation-fallback');
+      return ()=>dialog.removeAttribute('open');
+    }
     if(!dialog.open)dialog.showModal();
     return()=>{if(dialog.open)dialog.close();};
   },[visible]);

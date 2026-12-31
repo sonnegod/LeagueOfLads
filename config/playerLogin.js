@@ -39,9 +39,14 @@ export function recordPlayerLogin(db,accountId,username,at=new Date().toISOStrin
     .run(username,accountId,at,at);
 }
 
+// Older PlayerInfo tables use STRING(40), which can store numeric names as integers.
+function loginPlayer(db,accountId) {
+  return db.prepare('SELECT CAST(PlayerName AS TEXT) AS PlayerName,LastDateChanged FROM PlayerInfo WHERE PlayerId=?').get(accountId);
+}
+
 export function getPlayerLoginState(db,accountId) {
   const login=db.prepare('SELECT FirstLoginAtUtc,NameConfirmedAtUtc,NameConfirmationRequired FROM Logins WHERE SteamID=?').get(accountId);
-  const player=db.prepare('SELECT PlayerName,LastDateChanged FROM PlayerInfo WHERE PlayerId=?').get(accountId);
+  const player=loginPlayer(db,accountId);
   return {leagueName:player?.PlayerName||null,nameConfirmation:{
     required:Boolean(login?.NameConfirmationRequired),firstLoginAtUtc:login?.FirstLoginAtUtc||null,
     confirmedAtUtc:login?.NameConfirmedAtUtc||null,nextNameChangeAt:nextNameChangeAt(player?.LastDateChanged),
@@ -63,7 +68,7 @@ export function confirmPlayerName(db,accountId,value,now=new Date()) {
       return {success:false,status:409,message:'Your name does not need first-login confirmation. You can edit it from your dashboard.'};
     }
     const name=value.trim();
-    const player=db.prepare('SELECT PlayerName FROM PlayerInfo WHERE PlayerId=?').get(accountId);
+    const player=loginPlayer(db,accountId);
     if(!player) {
       db.prepare('INSERT INTO PlayerInfo(PlayerId,PlayerName,LastDateChanged) VALUES(?,?,?)').run(accountId,name,now.toISOString());
     } else if(name!==player.PlayerName) {
