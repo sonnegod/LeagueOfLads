@@ -15,6 +15,365 @@ and application or scheduled-job tools in `scripts/`.
 - `analytics/`: private derived-data builds and verified inactive-league source checks
 - `betting/`: additive initialization, private forecasting, market publication, and settlement
 
+## Publishing the historical playoffs
+
+Seasons 5–18 have a series TSV, a team and evidence map, and a placement
+TSV in [legacy/brackets](legacy/brackets). Deploy the site code and these
+files together. Run the following from the checkout that owns the target
+`db/LadsData.db`. Each environment has its own database.
+
+```sh
+npm run playoffs:preview
+npm run playoffs:import
+```
+
+Preview opens the database read-only. Expect 14 seasons, 304 series and
+226 team finishes. Review the sheet and provisional score counts. Import
+repeats those checks and compares every finish to the placement TSV. It
+inserts only missing brackets in one transaction. Identical brackets show
+as `unchanged`. An active or seeded season, a conflicting bracket or a
+failed check stops the batch and rolls back all new rows. Review the season
+named in the error before retrying. No seeding or match history is rewritten.
+
+Open **Seasons → Season 17 → Playoffs** at `/league/17636?tab=playoffs` to
+check the bracket. A player's **Placements** tab links to the same view.
+Team pages label roster estimates. See **Admin → Past Rosters** for corrections.
+New drafts stay outside the batch until added to the list in
+[playoffArchive.js](legacy/playoffArchive.js).
+
+## Importing a historical playoff bracket from a photo
+
+Use [Season 16](legacy/brackets/season16.tsv) as a template. Each series takes
+one TSV row. Enter the league ID, series label and best-of length. Then enter
+the top team's opening seed, name and score followed by the bottom team's
+seed, name and score. Enter seeds only on each team's first appearance. Keep zeroes
+explicit. A blank score means the photo needs another look.
+
+Use labels such as `UB1.1` and `LB2.3` for round and match numbers. The importer
+also accepts `UBSF1`, `UBSF2`, `UBF`, `LBSF`, `LBF` and `GF`. It uses the site's
+double-elimination bracket. The number of upper series plus one gives the
+upper field size. Other distinct teams start in the lower bracket.
+The shared generator handles byes, immediate drops and lower preliminaries.
+The map can pin `upperByes` in match order, require `firstRoundDrops` or
+reverse the drop order with `mirrorUpperDrops`.
+The importer checks both winners and losers against the next pairings, including
+when an upper loss appears above the lower winner. Other bracket formats need
+separate review.
+
+For a Google Sheets TSV export with the example layout, the same command can
+read labels between the two team names in one column, with scores to the right.
+That layout assumes best-of-three series and a best-of-five grand final. Use
+the one-row format for other layouts or formats.
+
+From the repository root, preview without writing to the database.
+
+```sh
+node scripts/legacy/playoffBracket.js preview 16960 scripts/legacy/brackets/season16.tsv scripts/legacy/brackets/season16.json
+```
+
+The [Season 5 transcription](legacy/brackets/season5.tsv) covers matches
+9–30 and [all 16 finishes](legacy/brackets/season5-placements.tsv). The opening
+eight pairings show 0–0 and have no recorded games. Treat them as assignments
+to the upper and lower brackets. The photo gives no seed numbers.
+
+The [map](legacy/brackets/season5.json) reverses the upper quarterfinal
+losers' order in lower round two. In match 15, all five untagged players
+in game 5666683145 match Free Logical's lineup against DarkW in 5666652968.
+Match 16 excludes a likely restart with no kills or last hits.
+
+Two series use the photo to supply one missing win each. In match 13 the
+archive has a 1–1 split, and the photo shows Mr.Trickz and The Manlets
+beating Maximum Waige 2–1. In match 22 the archive has one DarkW win over
+Polar Ass, and the photo shows 2–0. All four games of their grand final
+rematch confirm DarkW's 3–1 win.
+
+```sh
+node scripts/legacy/playoffBracket.js preview 12300 scripts/legacy/brackets/season5.tsv scripts/legacy/brackets/season5.json
+```
+
+The [Season 6 transcription](legacy/brackets/season6.tsv) follows matches
+1–10 and preserves all [eight finishes](legacy/brackets/season6-placements.tsv).
+The local archive for league 12671 ends after the four openers. Two likely
+restarts in match 3 had no kills, purchases or last hits. Matches 5–7 use
+the screenshot's scores. The [map](legacy/brackets/season6.json) pins each
+pair and score. Its `lastRecordedMatchId` requires all four openers to match
+and every local playoff game to be accounted for before accepting later results.
+
+Steam lists seven more games under ticket 13095, named League of Lads Season 7.
+Both five-player lineups in each game matched their Season 6 opening lineups.
+The map stores the public game IDs, sides and winners in chronological order
+under `supplementalGames`. These records support score checks only. The
+importer leaves match history intact and requires review if any of these
+games appear in the local database.
+
+- DarkW beat Toxic Tacos 2–0 in the upper final on April 29 UTC
+  ([game 1](https://www.opendota.com/matches/5969619152), [game 2](https://www.opendota.com/matches/5969654161)).
+- Toxic Tacos beat Step Bro I'm Stuck 2–1 in the lower final on May 6 UTC
+  ([game 1](https://www.opendota.com/matches/5980860064), [game 2](https://www.opendota.com/matches/5980902621), [game 3](https://www.opendota.com/matches/5980928051)).
+- DarkW beat Toxic Tacos 2–0 in the grand final on May 13 UTC. Both games
+  belong to series 560017 ([game 1](https://www.opendota.com/matches/5991507849),
+  [game 2](https://www.opendota.com/matches/5991543439)).
+
+```sh
+node scripts/legacy/playoffBracket.js preview 12671 scripts/legacy/brackets/season6.tsv scripts/legacy/brackets/season6.json
+```
+
+The [Season 7 transcription](legacy/brackets/season7.tsv) follows series A–M,
+then the grand final. The photo supplies scores for A–D and paths for the
+other ten series. The [map](legacy/brackets/season7.json) lists Nebula and
+Apesimps in semifinal order under `upperByes`. Each faces an opening winner.
+Six teams start in the upper bracket and four in the lower bracket. There
+are 14 series and [10 finishes](legacy/brackets/season7-placements.tsv).
+
+- In E, game 6096647036 has no team ID for Nebula's opponent. The
+  `untaggedLosers` entry matches all five players to Nearly Tilted in game
+  6096628043 against Nebula. This affects the score comparison only.
+- In K, purchases stopped 18 minutes before game 6107218213 ended. The same
+  ten players played again in 6117791347. Treating the latter as a replay
+  gives Polar Ass a 2–1 win. Polar Ass won both games.
+- In L, the only recorded game is Polar Ass's win over Role Swap (6121986372).
+  The TSV uses 1–0 and best-of-one provisionally. Polar Ass went on to play
+  Nebula in M. The `provisionalScores` entry labels the uncertainty on the
+  bracket and requires review if the recorded games change.
+- In the grand final, game 6131221849 had zero last hits. The same ten players
+  started 6131232418 with identical heroes before the first game ended.
+  Excluding the likely restart gives SSHEEEEESH a 3–1 win over Polar Ass.
+
+```sh
+node scripts/legacy/playoffBracket.js preview 13177 scripts/legacy/brackets/season7.tsv scripts/legacy/brackets/season7.json
+```
+
+The [Season 8 transcription](legacy/brackets/season8.tsv) preserves all 12
+seeds. The four 0–0 pairings split the entrants into eight upper and four
+lower teams. The ten lower series come from the game records. Frost Fire
+Simps beat PizzaDog 2–1 in both the upper final and the grand final. All
+18 scores match 44 recorded games. See the [12 finishes](legacy/brackets/season8-placements.tsv).
+
+The [Season 8 map](legacy/brackets/season8.json) identifies three games
+recorded under Season 7 as semifinal 14. The `misfiledSeries` entry names
+the source league, the exact games in chronological order and one earlier
+Season 8 game per team in TSV order. Both five-player lineups must match
+those references in every game. The importer checks the scores without
+changing any game's league. New Season 8 games for this pairing require review.
+
+Earning the Wins also used the IDs for Fickle Minds and The Sheriff and his
+Deputies with the same five players. The comparison excludes two likely
+restarts with zero kills and last hits, one in LB1.4 and one in the upper final.
+
+```sh
+node scripts/legacy/playoffBracket.js preview 13450 scripts/legacy/brackets/season8.tsv scripts/legacy/brackets/season8.json
+```
+
+The [Season 9 transcription](legacy/brackets/season9.tsv) follows the photo's
+series order and leaves the unlisted seeds blank. The [team map](legacy/brackets/season9.json)
+uses the playoff IDs for Head Bonk (8648309) and Long Tall Eyelash (8649203).
+All 22 series match 54 games. In series 20, game 6529957986 had no kills or
+last hits and the same ten players started another game four minutes later.
+Excluding this likely restart gives Head Bonk the pictured 2–1 upper final.
+
+The last two scores come from the game records. Bing Chilling swept Metaverse
+Esports in series 21 (6541666462, 6541698324), then lost game one to Head Bonk
+and won the next two (6547392407, 6547431506, 6547496740). The three games in
+series 663412 and the saved champion support a best-of-three grand final.
+See the [16 team finishes](legacy/brackets/season9-placements.tsv).
+
+```sh
+node scripts/legacy/playoffBracket.js preview 13807 scripts/legacy/brackets/season9.tsv scripts/legacy/brackets/season9.json
+```
+
+The [Season 10 transcription](legacy/brackets/season10.tsv) covers the 12
+visible seeds. The four 0–0 pairings feed seeds 5–8 into the upper bracket
+and 9–12 into the lower bracket. The [map](legacy/brackets/season10.json)
+sets `firstRoundDrops` so each of the four lower entrants faces an upper
+quarterfinal loser immediately. Enter a seed only on a team's first appearance.
+
+The photo shows the upper bracket and grand final. All ten lower series were
+reconstructed from the recorded games. Their row order is inferred. Moozy is
+Crying matches MO FILSKI MO PROBLEMS by opponents and scores. The
+[12 finishes](legacy/brackets/season10-placements.tsv) omit the separate
+Toilet Jork sweep of SenseiRaven1 (6712261550, 6712294252). SenseiRaven1
+has no seed in the screenshot, so this may have been a qualifier.
+
+The map's `firstPlayoffMatchId` limits the comparison to games starting
+with Reily Feid vs Polar Ass on August 18, 2022 UTC. It leaves stored stage
+dates untouched. This prevents a July SUS win from filling in the missing
+game in match 13. The September games show one win per side, so UBSF1
+uses the screenshot's 2–1 SUS win. The other 17 series match the records.
+
+```sh
+node scripts/legacy/playoffBracket.js preview 14211 scripts/legacy/brackets/season10.tsv scripts/legacy/brackets/season10.json
+```
+
+The [Season 11 transcription](legacy/brackets/season11.tsv) follows the
+screenshot's match numbers 9–30. The eight 0–0 pairings in round one split
+seeds 1–8 into the upper bracket and 9–16 into the lower bracket. No separate
+games are recorded for those pairings or for the 0–0 reset in match 31.
+All 22 scored series match 53 games, including Ma Bouche's 3–2 win over
+Cuban Extraction Team in match 30. See the [16 finishes](legacy/brackets/season11-placements.tsv).
+
+The [Season 11 map](legacy/brackets/season11.json) sets `mirrorUpperDrops`
+to reverse the order of lower destinations for each upper round. This keeps
+the screenshot's row order and checks each losing team's next opponent.
+Opponents and results identify Vico is smiling as MO FILSKI MO PROBLEMS,
+Simon Says as All Rhoades to Victory, French Shop as kittens and their
+matching bunnies, and Sauce's Kittens as NeXty Naysh Academy.
+
+```sh
+node scripts/legacy/playoffBracket.js preview 14648 scripts/legacy/brackets/season11.tsv scripts/legacy/brackets/season11.json
+```
+
+The [Season 12 transcription](legacy/brackets/season12.tsv) keeps the photo's
+M1–M22 order and uses the importer's round labels. The photo lists scores
+winner first, so the TSV assigns each score to the team that advanced.
+Seeds are blank because the photo shows none. The [team map](legacy/brackets/season12.json)
+matches Cello's Pizzeria to KCKY FANBOIS and Royal Star to Royal Nebula by
+opponents and results. Corg Club 2.0 used both 8733335 and 8350476 in M4
+with the same five players. Its [placement](legacy/brackets/season12-placements.tsv)
+uses 8350476, the ID used throughout M12. All 22 series match 60 games
+after excluding a likely restart in M16 with no kills, last hits or XP.
+
+```sh
+node scripts/legacy/playoffBracket.js preview 14993 scripts/legacy/brackets/season12.tsv scripts/legacy/brackets/season12.json
+```
+
+The [Season 13 transcription](legacy/brackets/season13.tsv) has 22 series and
+[16 finishes](legacy/brackets/season13-placements.tsv). The screenshot cuts off
+the bottom row. Los Polos Hermanos beat Mr Purrs Fan Club 2–1 in LB1.4
+(7313309726, 7313374141, 7313414351) and lost 0–2 to The Ladies in LB2.4
+(7330897633, 7330949775). The same five players represented Los Polos Hermanos
+in all five games. W8 is inferred from the only unused seed. The
+[team map](legacy/brackets/season13.json) matches Cult of Big Fry to Bird Up
+and Royal Star to Royal Nebula by opponents and scores. All 22 series match
+56 recorded games after excluding two likely restarts with no kills, last
+hits or XP.
+
+```sh
+node scripts/legacy/playoffBracket.js preview 15482 scripts/legacy/brackets/season13.tsv scripts/legacy/brackets/season13.json
+```
+
+The [Season 14 transcription](legacy/brackets/season14.tsv) has 30 series and
+[24 finishes](legacy/brackets/season14-placements.tsv). The
+[team map](legacy/brackets/season14.json) links ROUND 2 to ROUND 3, Royal
+Starr to Royal Nebula and Team Bloosher to Evil Bloosher by opponent and
+results. NeXty played its two LB1.8 games under different IDs with the same
+five players. Chappy Day Care played LB2.4 as KaranTanamo Bay with four
+players from LB1.7. The score comparison excludes four likely restarts
+with no kills, last hits or XP. Only one Team Bloosher win over Nova Fanboys
+is recorded, so LB1.3 uses the photo's 2–0 score.
+
+```sh
+node scripts/legacy/playoffBracket.js preview 15862 scripts/legacy/brackets/season14.tsv scripts/legacy/brackets/season14.json
+```
+
+The [Season 15 transcription](legacy/brackets/season15.tsv) has 22 series and
+[16 finishes](legacy/brackets/season15-placements.tsv). Its
+[team map](legacy/brackets/season15.json) resolves M3 to Mirana's Moonlit
+Marauders, “Ai Generated Te…” to AIG, “Washed Up from…” to Cuban Extraction
+Team and Typical Bepinx to Typical NA. Four likely restarts had no kills,
+last hits or XP and are excluded from the score comparison.
+
+```sh
+node scripts/legacy/playoffBracket.js preview 16330 scripts/legacy/brackets/season15.tsv scripts/legacy/brackets/season15.json
+```
+
+The photo shows Typical Bepinx winning LB1.4 by 2–0. The mapping from
+“Tianamen Squa…” to TSD is provisional. No games between these teams were
+recorded, but the winner's next series against Big Baller Brand is verified.
+For a sheet-only opening sweep, pin the two team IDs in order, the score,
+an empty `matchIds` list and a note. The importer requires a verified next
+round and flags the score for review if games appear later.
+
+The optional [team map](legacy/brackets/season16.json) resolves names that
+are ambiguous or differ from the recorded season. Its `teams` keys are sheet
+names and its values are season team IDs. Its `alternateIds` lists apply only
+when checking scores against games. For the Season 16 photo, The Underdogs
+used both 8141244 and 9309409 in LB1.3, then used 8141244 in LB2.3. Penjamin
+City (8998481) played LB1.1 as Nebula's In Paris (9263428) with the same five
+players. The sheet's shortened names were expanded using the season's teams.
+
+The [Season 17 transcription](legacy/brackets/season17.tsv) contains 30 series
+and [24 finishes](legacy/brackets/season17-placements.tsv). The
+[team map and evidence](legacy/brackets/season17.json) match “Royal Roses un…”
+to Royal Nebula by its opponent and three games. The playoff games identify
+which IDs to use for Brother Bears and Good Twink Hunting.
+
+```sh
+node scripts/legacy/playoffBracket.js preview 17636 scripts/legacy/brackets/season17.tsv scripts/legacy/brackets/season17.json
+```
+
+UB1.2, LB1.1, LB1.2 and LB2.3 are each missing one win in the recorded games.
+LB3.1 shows Colonizers winning 2–0. The same players also played a game won
+by Happy Birthday earlier that evening, making the recorded tally 2–1.
+The bracket preserves the photo's score and flags all five series. The LB1.3
+comparison excludes a probable restart with nine players and zero last hits.
+
+The [Season 18 photo](legacy/brackets/season18.tsv) has eight upper and
+sixteen lower entrants. The first eight lower matches are `LB1.1` through
+`LB1.8`. Upper quarterfinal losers enter lower round three. See the
+[24 team finishes](legacy/brackets/season18-placements.tsv).
+
+```sh
+node scripts/legacy/playoffBracket.js preview 18089 scripts/legacy/brackets/season18.tsv scripts/legacy/brackets/season18.json
+```
+
+The [Season 18 map](legacy/brackets/season18.json) connects the clipped
+“Ai Generated Blo…” label to AIG and “modo fraudito” to frauds. Roha da
+Explora and Djacob Unchained each used another team ID for one game with the
+same five players. Two results have additional evidence.
+
+- `excludedGames` omits 8385480601 from score comparison only. That 0–0 game
+  looks like a restart. The remaining LB1.4 games match Djacob's 2–1 win.
+- `sheetScores` records the LB1.2 decider shown on the sheet. The database
+  contains one win per side and the next round shows Typical Bloosher advancing.
+  Sheet scores require exact game IDs, the exact score, a note and a subsequent
+  bracket appearance. For partially recorded series, only a missing win or one extra loss for the advancing
+  team is allowed, with at least one recorded win and no conflicting winner.
+  The preview reports it separately and the archived match displays “Sheet score”.
+  If a new game appears, review the evidence again before importing.
+
+Preview compares each score with the most recent games between the two teams,
+working backwards for rematches. It checks the saved champion and placement
+ranges. Review any discrepancies against the photo. The game comparison is
+supporting evidence and cannot establish playoff stage boundaries. Append
+`--placements output.tsv` to the preview command to write a new six-column
+[placement summary](legacy/brackets/season16-placements.tsv) after checks pass.
+
+When the preview is approved, replace `preview` with `import` and omit the
+export option. The command opens the checkout's `db/LadsData.db`, repeats the
+checks inside a transaction and inserts one `PlayoffBracket` row. A conflicting
+score, active season, existing bracket or existing seeding blocks the import.
+The archived bracket appears on the season page, and roster members receive
+placements automatically. Games, team IDs, rosters and stage dates stay intact.
+
+## Preparing playoff finishes when only standings are available
+
+Start with one season that has no saved website bracket. The following commands
+use Season 18 as an example and open the local league database read-only.
+
+```sh
+node scripts/legacy/playoffPlacements.js template 18089 season18.tsv
+node scripts/legacy/playoffPlacements.js check 18089 season18-reviewed.tsv
+```
+
+1. Import the template into a new tab in Google Sheets. It lists candidate team
+   IDs from that season's matches. Keep the ID columns intact. Use the visual
+   bracket to confirm team identities, especially renamed teams.
+2. Record the champion as 1 and runner-up as 2 in `FirstPlace`. Leave
+   `LastPlace` blank for a single place. For two teams tied for 5th–6th, enter
+   5 and 6 on **both** rows. Leave both cells blank for nonparticipants.
+   Record the source tab and cell range in `Source` so a second person can
+   check the result. Flag unknown teams for review before publishing.
+3. Download that tab as TSV and run the check command. It previews the
+   entered finishes and checks team IDs, duplicate teams, the recorded champion,
+   gaps, overlaps and tie sizes. Compare the last place with the bracket size.
+   The checker cannot tell if the final group of teams was left out.
+
+This step only prepares team finishes. Recreating a bracket requires the
+series-level TSV above. Player placements use finalized signup
+rosters whenever the season has them. For older seasons without signups,
+the saved championship five or the historical team roster determines player
+credit. Review estimates under **Admin → Past Rosters**.
+
 Betting setup: `npm run betting:init`, `npm run betting:refresh`, then
 `npm run betting:status`. The nightly and public-data jobs run Analytics then Betting;
 admin/Discord scheduling changes queue a lighter worker using the existing

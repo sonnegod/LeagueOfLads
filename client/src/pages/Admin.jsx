@@ -22,6 +22,7 @@ import RosterChangesPanel from "../components/RosterChangesPanel";
 import AdminRosterRequests from "../components/AdminRosterRequests";
 import MatchSchedulingPanel from "../components/MatchSchedulingPanel";
 import PastChampionsPanel from "../components/PastChampionsPanel";
+import HistoricalRostersPanel from "../components/HistoricalRostersPanel";
 import RecordManagementPanel from "../components/RecordManagementPanel";
 import AdminNavigation from "../components/AdminNavigation";
 import InhouseAdminPanel from "../components/InhouseAdminPanel";
@@ -95,6 +96,7 @@ export default function AdminPage() {
     ['settings','Settings'],['games','Queue & Games'],['communityManagers','Community Managers'],['audit','Activity'],
   ]:[
     ['requests','Requests'],['surveys','Surveys'],['surveyResponses','Survey Responses'],['rules','Rules'],['adjustedPlayers','Adjusted Players'],['champions','Champions'],
+    ['pastRosters','Past Rosters'],
     ['recordManagement','Record Management'],['adminManagement','Admin Management'],['auditLog','Audit Log'],
   ];
   const editorSections=[
@@ -189,6 +191,7 @@ export default function AdminPage() {
         {activeTab === "admin" && activeAdminTab === "rules" && <RulesAdminPanel />}
         {activeTab === "admin" && activeAdminTab === "adjustedPlayers" && <AdjustedPlayersPanel />}
         {activeTab === "admin" && activeAdminTab === "champions" && <PastChampionsPanel onChanged={triggerRefresh} />}
+        {activeTab === "admin" && activeAdminTab === "pastRosters" && <HistoricalRostersPanel />}
         {activeTab === "admin" && activeAdminTab === "recordManagement" && <RecordManagementPanel refreshKey={refreshKey} onChanged={triggerRefresh} />}
         {activeTab === "admin" && activeAdminTab === "auditLog" && <AdminAuditLogPanel />}
     </div></InhouseAdminProvider>

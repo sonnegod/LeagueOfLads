@@ -1,6 +1,6 @@
 // src/pages/LeaguePage.jsx
 import React, { useState, useEffect, useRef } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { leagueTeamLink } from '../utils/leagueTeamLink';
 import CurrentLeagueSeries from "../components/CurrentLeagueSeries";
 import CurrentLeaderboardTable from "../components/CurrentLeaderboardTable";
@@ -38,6 +38,8 @@ export default function LeaguePage({
   headerActions
 }) {
   const { leagueId: routeLeagueId } = useParams();
+  const [params] = useSearchParams();
+  const openPlayoffs = !leagueIdOverride && params.get('tab') === 'playoffs';
   const leagueId = leagueIdOverride || routeLeagueId;
   const [data, setLeague] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -48,6 +50,8 @@ export default function LeaguePage({
   const [expandedHeroes, setExpandedHeroes] = useState({});
   const [stageInfo, setStageInfo] = useState(null);
   const [stageExists, setStageExists] = useState(false);
+  const season = data?.league?.[0];
+  const hasArchive = String(season?.LeagueId) === String(leagueId) && Boolean(season?.HasArchivedPlayoffs);
   const defaultedLeagueRef = useRef(null);
   const loadedLeagueRef=useRef(null);
   
@@ -87,17 +91,20 @@ export default function LeaguePage({
   }, [leagueId]);
 
   useEffect(() => {
-    if (!defaultToCurrentStage || !stageInfo || defaultedLeagueRef.current === String(leagueId)) return;
+    if ((!defaultToCurrentStage && !openPlayoffs) || String(season?.LeagueId) !== String(leagueId)
+      || (!stageInfo && !hasArchive) || defaultedLeagueRef.current === String(leagueId)) return;
 
-    if (stageInfo.GroupEndMatchId && stageInfo.TieBreakerEndMatchId) {
+    if (hasArchive || (stageInfo.GroupEndMatchId && stageInfo.TieBreakerEndMatchId)) {
       setActiveTab("playoffs");
+    } else if (openPlayoffs) {
+      setActiveTab("home");
     } else if (stageInfo.GroupEndMatchId) {
       setActiveTab("tiebreakers");
     } else {
       setActiveTab("group");
     }
     defaultedLeagueRef.current = String(leagueId);
-  }, [defaultToCurrentStage, leagueId, stageInfo]);
+  }, [defaultToCurrentStage, openPlayoffs, leagueId, stageInfo, hasArchive, season?.LeagueId]);
 
   useEffect(() => {
     async function fetchStageInfo() {
@@ -137,6 +144,7 @@ export default function LeaguePage({
   const inPlayoffs =
     stageInfo?.GroupEndMatchId &&
     stageInfo?.TieBreakerEndMatchId;
+  const showPlayoffs = hasArchive || (stageExists && inPlayoffs);
 
   const noSeparateTiebreaker =
     stageInfo?.GroupEndMatchId === stageInfo?.TieBreakerEndMatchId;
@@ -146,7 +154,7 @@ export default function LeaguePage({
 
   const stageButtons = (
     <>
-      {stageExists && inPlayoffs && (
+      {showPlayoffs && (
         <button className="ui-tab" aria-pressed={activeTab === "playoffs"} onClick={() => setActiveTab("playoffs")} style={activeTab === "playoffs" ? activeTabStyle : tabStyle}>Playoffs</button>
       )}
       {stageExists && inPlayoffs && !noSeparateTiebreaker && (
@@ -212,7 +220,7 @@ export default function LeaguePage({
       )}
 
       {/* Playoffs Tab */}
-      {activeTab === "playoffs" && stageExists && (
+      {activeTab === "playoffs" && showPlayoffs && (
         <CurrentPlayoffBracketView leagueId={leagueId} />
       )}
 
@@ -246,7 +254,7 @@ export default function LeaguePage({
                 <tr>
                   <td style={tdStyle}>
                     <Link to={`/player/${player.PlayerId}`}>{player.PlayerName}</Link><br />
-                    <small>{leagueTeamLink(player) ? <Link to={leagueTeamLink(player)}>{player.TeamName}</Link> : player.TeamName}</small>
+                    <small>{leagueTeamLink(player) ? <Link to={leagueTeamLink(player, leagueId)}>{player.TeamName}</Link> : player.TeamName}</small>
                   </td>
                   <td style={tdStyle}>{player.GamesPlayed}</td>
                   <td style={tdStyle}>{player.WinPercentage == null ? '—' : `${player.WinPercentage.toFixed(2)}%`}</td>

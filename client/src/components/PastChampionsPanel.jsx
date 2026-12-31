@@ -1,42 +1,11 @@
 import { useEffect, useState } from 'react';
-import './PastChampionsPanel.css';
+import PastRosterPicker from './PastRosterPicker';
 
 async function request(url, options) {
   const response = await fetch(url, options);
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Could not load champions');
   return data;
-}
-
-function ChampionshipRosterPicker({ roster, playerIds, disabled, onMove }) {
-  const selected = new Set(playerIds);
-  return <fieldset className="championship-roster-picker" disabled={disabled}>
-    <legend>Championship players</legend>
-    <p className="past-champions-note">Choose exactly five players to receive this season's trophies.
-      Players are limited to appearances for this team in this season.</p>
-    {roster.source === 'inferred' && <p className="past-champions-note">Suggested players are based on match appearances. Confirm the five actual team members before saving.</p>}
-    <div className="championship-roster-lists">
-      {[false, true].map(active => {
-        const players = roster.players.filter(player => selected.has(player.PlayerId) === active);
-        return <section key={String(active)} aria-label={active ? 'Active players' : 'Available players'}>
-          <h3>{active ? `Active players (${playerIds.length}/5)` : `Available players (${players.length})`}</h3>
-          <ul>{players.map(player => <li key={player.PlayerId}>
-            <button type="button" disabled={!active && playerIds.length >= 5}
-              aria-label={`${active ? 'Remove' : 'Add'} ${player.PlayerName} (${player.PlayerId}) ${active ? 'from' : 'to'} active players`}
-              onClick={() => onMove(player.PlayerId, !active)}>
-              {active && <span aria-hidden="true">←</span>}
-              <span className="championship-roster-player"><strong>{player.PlayerName}</strong>
-                <small>{player.PlayerId} · {player.Games} {player.Games === 1 ? 'game' : 'games'}</small></span>
-              {!active && <span aria-hidden="true">→</span>}
-            </button>
-          </li>)}</ul>
-          {!players.length && <p className="past-champions-note">{active ? 'Move players here from the left.' : 'No other players.'}</p>}
-        </section>;
-      })}
-    </div>
-    <p role="status" className="past-champions-note">{playerIds.length}/5 selected.
-      {playerIds.length !== 5 && ' Select five players to save.'}</p>
-  </fieldset>;
 }
 
 export default function PastChampionsPanel({ onChanged }) {
@@ -168,12 +137,15 @@ export default function PastChampionsPanel({ onChanged }) {
               {!teams.length && <p>No teams with matches are recorded for this season.</p>}
               {selected && (!currentRoster ? <p role="status">Loading championship players...</p>
                 : currentRoster.error ? <p role="alert">{currentRoster.error}</p>
-                  : currentRoster.editable ? <ChampionshipRosterPicker roster={currentRoster} playerIds={playerIds}
+                  : currentRoster.editable ? <PastRosterPicker title="Championship players" players={currentRoster.players} playerIds={playerIds}
                     disabled={busy} onMove={(id, active) => {
                       setPlayerIds(current => active ? current.includes(id) || current.length >= 5 ? current : [...current, id]
                         : current.filter(playerId => playerId !== id));
                       setError(''); setMessage('');
-                    }} /> : <p className="past-champions-note">This season uses finalized signup rosters for player trophies.</p>)}
+                    }}>
+                    <p className="past-champions-note">Choose five players who appeared for this team to receive this season’s trophies.</p>
+                    {currentRoster.source === 'inferred' && <p className="past-champions-note">Suggested players are based on match appearances. Confirm the five actual team members before saving.</p>}
+                  </PastRosterPicker> : <p className="past-champions-note">This season uses finalized signup rosters for player trophies.</p>)}
               <button className="ui-button-primary" type="submit"
                 disabled={busy || !canSave}>
                 {busy ? 'Saving...' : currentRoster?.editable ? 'Save champion & players' : 'Save champion'}

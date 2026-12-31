@@ -1,0 +1,38 @@
+{
+  "leagueId": 17636,
+  "teams": {
+    "Royal Roses un…": 5011874,
+    "Brother Bears": 8713551,
+    "GOOD TWINK HUNTING": 9684732
+  },
+  "excludedGames": {
+    "8202261913": "LB1.3 appears to have restarted. Nine players were recorded, with no kills, last hits or XP. The next two games were both Toxic Tacos wins."
+  },
+  "sheetScores": {
+    "UB1.2": {
+      "matchIds": [8214372211],
+      "score": [0, 2],
+      "note": "One Hawa'ii win is recorded. The photo shows a 2–0 win and Hawa'ii advancing to UBSF1."
+    },
+    "LB1.1": {
+      "matchIds": [8209182852, 8209237158],
+      "score": [2, 1],
+      "note": "One win per team is recorded. The photo shows Colonizers winning 2–1 and advancing to LB2.1."
+    },
+    "LB1.2": {
+      "matchIds": [8207922439],
+      "score": [0, 2],
+      "note": "One sewer rats win is recorded. The photo shows a 2–0 win and sewer rats advancing to LB2.1."
+    },
+    "LB2.3": {
+      "matchIds": [8213016535, 8213055324],
+      "score": [1, 2],
+      "note": "One win per team is recorded. The photo shows frauds winning 2–1 and advancing to LB3.3."
+    },
+    "LB3.1": {
+      "matchIds": [8221190271, 8221239373, 8221273508],
+      "score": [0, 2],
+      "note": "The photo shows Colonizers winning 2–0. The same ten players also played an earlier game that evening won by Happy Birthday, which would make it 2–1. Colonizers advanced to LB4.1 either way."
+    }
+  }
+}

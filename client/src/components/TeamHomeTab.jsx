@@ -119,7 +119,7 @@ function RosterCard({ roster, players = [] }) {
       setCopyResult({text:copyText,status:'error'});
     }
   }
-  return <FeatureCard title="Roster" action={<button type="button" className="team-roster-copy"
+  return <FeatureCard title={roster?.Source === 'generated' ? 'Estimated roster' : 'Roster'} action={<button type="button" className="team-roster-copy"
     aria-label="Copy roster" aria-live="polite" title="Copy row numbers, player names and Dotabuff links"
     disabled={!members.length||copyStatus==='copying'} onClick={copyRoster}>
     {copyStatus==='copied'?'Copied!':copyStatus==='copying'?'Copying…':'Copy'}
@@ -127,7 +127,7 @@ function RosterCard({ roster, players = [] }) {
     {copyStatus==='error'&&<p className="team-roster-copy-error" role="alert">Could not copy the roster. Please try again.</p>}
     {roster ? <>
       <RosterPlayers players={members} showPositions={roster.Source==='signup'&&roster.SeasonStatus==='active'}/>
-      <TeamStandIns key={roster.TeamSubmissionId} count={standIns.length}>
+      <TeamStandIns key={roster.TeamSubmissionId ?? roster.SeasonId} count={standIns.length} roster={roster}>
         <RosterPlayers players={standIns}/>
       </TeamStandIns>
     </>

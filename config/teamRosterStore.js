@@ -1,5 +1,6 @@
 import { ensurePendingRosterSchema, pendingSlotOverrides } from './pendingRosterSlots.js';
 import {ensureRosterDisplayOrderSchema,readRosterOrder} from './rosterDisplayOrder.js';
+import { legacyTeamRoster } from './legacyTeamRosters.js';
 
 export default class TeamRosterStore {
   constructor(db) {
@@ -111,7 +112,7 @@ export default class TeamRosterStore {
           WHERE r.TeamSubmissionId = t.TeamSubmissionId)
       ORDER BY CASE WHEN s.Status = 'active' THEN 0 ELSE 1 END, s.SeasonId DESC
       LIMIT 1`).get(teamId, leagueId, leagueId);
-    return team ? this.forSubmission(team.TeamSubmissionId) : null;
+    return team ? this.forSubmission(team.TeamSubmissionId) : legacyTeamRoster(this.db, teamId, leagueId);
   }
 
   latestMatchLineup(teamId, leagueId = 'all') {

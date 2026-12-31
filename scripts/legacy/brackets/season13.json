@@ -1,0 +1,16 @@
+{
+  "leagueId": 15482,
+  "teams": {
+    "Funny Zone": 8272349,
+    "Cult of Big Fry": 9125448,
+    "C A T B O Y S": 8894065,
+    "Elder Titan": 9120750,
+    "WSS. Hellbears": 4258203,
+    "Karantanamo": 9004974,
+    "Royal Star": 5011874
+  },
+  "excludedGames": {
+    "7326045555": "LB2.2 likely restart. No kills, last hits or XP.",
+    "7352444252": "LB4.1 likely restart. No kills, last hits or XP."
+  }
+}

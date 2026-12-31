@@ -2,13 +2,14 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { Users } from 'lucide-react';
+import { leagueTeamLink } from '../utils/leagueTeamLink';
 import './LeagueTeamRosterPreview.css';
 
-export default function LeagueTeamRosterPreview({ team, roster, report, onRequest }) {
+export default function LeagueTeamRosterPreview({ team, leagueId, roster, report, onRequest }) {
   const id = useId(), anchor = useRef(null), popup = useRef(null), button = useRef(null), closeTimer = useRef(null);
   const focusPopup = useRef(false);
   const [open, setOpen] = useState(false), [pinned, setPinned] = useState(false), [position, setPosition] = useState(null);
-  const href = team.TeamId != null ? `/team/${team.TeamId}`
+  const href = team.TeamId != null ? leagueTeamLink(team, leagueId)
     : team.TeamSubmissionId ? `/team/roster/${team.TeamSubmissionId}` : null;
   const show = () => { clearTimeout(closeTimer.current); onRequest(); setOpen(true); };
   const hide = () => { clearTimeout(closeTimer.current); setOpen(false); setPinned(false); };
@@ -56,7 +57,8 @@ export default function LeagueTeamRosterPreview({ team, roster, report, onReques
       window.removeEventListener('resize', dismiss);
     };
   }, [open]);
-  const caption = roster?.HasRoster ? roster.SeasonStatus === 'active' ? 'Active roster' : 'Season roster'
+  const caption = roster?.Source === 'generated' ? 'Estimated roster'
+    : roster?.HasRoster ? roster.SeasonStatus === 'active' ? 'Active roster' : 'Season roster'
     : roster?.Source === 'match_lineup' ? 'Latest match lineup' : 'Roster';
   const captainInRoster = roster?.players.some(player => player.PlayerId === roster.CaptainId);
   return <span ref={anchor} className="league-team-roster-trigger" onMouseEnter={show} onMouseLeave={leave}

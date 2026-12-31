@@ -10,6 +10,8 @@
     "inhouses:auth": "node scripts/inhouses/authBot.js",
     "test:inhouses": "node --test tests/inhouse*.test.js",
     "matches:worker": "node scripts/league/resultsWorker.js",
+    "playoffs:preview": "node scripts/legacy/playoffArchive.js preview",
+    "playoffs:import": "node scripts/legacy/playoffArchive.js import",
     "test:match-results": "node --test tests/matchResults*.test.js",
     "start": "node index.js",
     "dev": "concurrently \"npm run server\" \"npm run client\"",

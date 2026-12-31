@@ -100,6 +100,19 @@ estimated from the first recorded league match where available. The team page's
 expandable roster history also groups observed match lineups for leagues without
 declared signup rosters; those observations do not change stand-in classification.
 
+On first startup with historical rosters enabled, the server saves a one-time
+snapshot in `LegacyTeamRosterPlayers` for completed seasons without finalized
+signup rosters. Each team gets the five players with the most distinct games
+for that team in that season. Ties favor the latest match ID, then the lower
+player ID. Teams with fewer than five identifiable players are skipped.
+Existing championship rosters take precedence for their teams.
+
+These estimates appear on team pages and count for player placements where
+the site has playoff results. They leave signup records, stand-in counts and
+trophies unchanged. Use **Admin → Past Rosters** to confirm or correct a five.
+The picker flags ties for fifth, limited game data and players on multiple
+teams. New games and restarts do not change saved selections.
+
 ## Analytics
 
 Build the private derived database with `npm run analytics:build` and inspect its
@@ -146,19 +159,33 @@ results. In League stages, review the completed results and confirm any tied
 qualification cutoffs before starting playoffs. Closing tiebreakers saves the
 final placements and supplies the bracket editor's upper/lower team pools.
 
-In **Admin > League > Playoffs**, review the qualified pools and use **Suggest
-matchups** to fill starting slots from the saved seed order. Selecting an already
-assigned team swaps its slot; seeding stays editable until playoff play begins.
-Publish the bracket after every entrant has a slot. Select a match card to edit
-manual scores or the grand-final format. Playoffs use BO3. The grand final can
+In **Admin → League → Editor → Playoffs**, review the qualified pools and use
+**Suggest matchups** to fill the starting slots. The bracket uses the number
+of qualifiers in each pool. It needs at least two upper teams, three teams in
+total and at most 256 series. All teams can start in the upper bracket.
+The suggested draw gives byes to higher seeds. A bye advances a team without
+creating a series. Lower entrants may face each other in preliminary rounds
+or meet upper losers immediately.
+
+Selecting an assigned team swaps its starting slot, including a bye. Review
+the listed destinations of upper losses and use **Reverse drop order** to
+flip them within each round before publishing. Publishing fixes the paths.
+Seeding locks when play begins or the Bracket Challenge opens.
+Select a match card to edit manual scores or the grand-final format.
+Playoffs use BO3. The grand final can
 use BO3, BO5, BO7 or BO9. Teams advance only after a clinch, and linked scores come from
 the recorded games. Saves check the latest bracket revision so newer results
 cannot be overwritten by an older editor. The public bracket includes explicit
 winner/loser paths, schedules, series links and a team search.
+
 In a match's editor, choose **Recorded series**, apply the change, then save the
 bracket to attach an existing series between those teams. Scores follow its
 recorded games. Misclassified group/tiebreaker series can be attached when every
 game is after the playoff boundary; saving corrects their stage and playoff format.
+
+For completed Seasons 5–18, use the [historical playoff import](scripts/README.md#publishing-the-historical-playoffs)
+on each site's database. The season cards and player placements read these
+brackets directly.
 
 Once a league starts, admins can open **Admin > League > Schedule** to set the first
 window's date and the pace of play. The default is **3 series per team every 2 weeks**;

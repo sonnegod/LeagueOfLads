@@ -1,0 +1,18 @@
+{
+  "leagueId": 14211,
+  "firstRoundDrops": true,
+  "firstPlayoffMatchId": 6712260977,
+  "teams": {
+    "Team Bloosher Revamped": 8173344,
+    "Draiden FanClub": 8746231,
+    "BoringZone": 8747120,
+    "Moozy is Crying": 8742589
+  },
+  "sheetScores": {
+    "UBSF1": {
+      "matchIds": [6737934388, 6738001877],
+      "score": [1, 2],
+      "note": "One playoff win per team is recorded. Match 13 shows SUS beating Polar Ass 2–1 and advancing to the upper final."
+    }
+  }
+}

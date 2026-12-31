@@ -7,6 +7,7 @@
 .league-roster-card h3 {min-width:0;margin:0;font-size:.92rem;font-weight:700;overflow-wrap:anywhere;}
 .league-roster-header-meta {display:flex;align-items:center;gap: var(--space-3);flex-shrink:0;margin-left:auto;}
 .league-roster-record {display:grid;gap:.15rem;text-align:right;white-space:nowrap;font-size:.73rem;color:var(--muted-text,#94a3b8);font-variant-numeric:tabular-nums;}
+.league-roster-card > small {display:block;padding:var(--space-3) var(--space-3) 0;font-size:.78rem;color:var(--muted-text,#94a3b8);}
 .league-roster-card > ul {list-style:none;margin:0;padding: var(--space-3) var(--space-3);display:grid;gap: var(--space-1);}
 .league-roster-card li {min-width:0;display:flex;align-items:center;justify-content:space-between;gap: var(--space-3);min-height:23px;font-size:.85rem;}
 .league-roster-card li > a:not(.dotabuff-link) {min-width:0;overflow-wrap:anywhere;}

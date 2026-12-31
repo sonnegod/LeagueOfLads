@@ -46,8 +46,9 @@ function Roster({roster,players}) {
   const {members,standIns} = teamRosterGroups(roster,players);
   if (!members.length) return <p>No details available.</p>;
   return <>
+    {roster?.Source === 'generated' && <small>Estimated roster</small>}
     <PlayerRows players={members}/>
-    <TeamStandIns count={standIns.length}>
+    <TeamStandIns count={standIns.length} roster={roster}>
       <PlayerRows players={standIns}/>
     </TeamStandIns>
   </>;

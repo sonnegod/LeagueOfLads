@@ -1,0 +1,29 @@
+{
+  "leagueId": 15862,
+  "teams": {
+    "YWSMS": 6211373,
+    "ROUND 2": 9245376,
+    "Team Bloosher": 9264130,
+    "Hatsune Miku": 9238661,
+    "Royal Starr": 5011874,
+    "Nebulas in Paris": 9263428,
+    "NeXty": 8993180
+  },
+  "alternateIds": {
+    "8993180": [6819490],
+    "8667164": [9004974]
+  },
+  "excludedGames": {
+    "7585749408": "UB1.3 likely restart. No kills, last hits or XP.",
+    "7595234875": "UB1.4 likely restart. No kills, last hits or XP.",
+    "7595252765": "UB1.4 likely restart. No kills, last hits or XP.",
+    "7642773604": "LBSF likely restart. No kills, last hits or XP."
+  },
+  "sheetScores": {
+    "LB1.3": {
+      "matchIds": [7578724333],
+      "score": [2, 0],
+      "note": "One win over Nova Fanboys is recorded. The photo shows Team Bloosher winning 2–0 and advancing to LB2.2."
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "leagueId": 12671,
+  "firstPlayoffMatchId": 5906528808,
+  "lastRecordedMatchId": 5918720604,
+  "mirrorUpperDrops": true,
+  "supplementalLeagueId": 13095,
+  "supplementalGames": [
+    { "match_id": 5969619152, "radiant_team_id": 8183916, "dire_team_id": 5079706, "radiant_win": false },
+    { "match_id": 5969654161, "radiant_team_id": 8183916, "dire_team_id": 5079706, "radiant_win": false },
+    { "match_id": 5980860064, "radiant_team_id": 8215059, "dire_team_id": 8183916, "radiant_win": false },
+    { "match_id": 5980902621, "radiant_team_id": 8183916, "dire_team_id": 8215059, "radiant_win": false },
+    { "match_id": 5980928051, "radiant_team_id": 8215059, "dire_team_id": 8183916, "radiant_win": false },
+    { "match_id": 5991507849, "radiant_team_id": 8183916, "dire_team_id": 5079706, "radiant_win": false },
+    { "match_id": 5991543439, "radiant_team_id": 5079706, "dire_team_id": 8183916, "radiant_win": true }
+  ],
+  "teams": {
+    "DarkW": 5079706,
+    "Step Bro I'm Stuck": 8215059
+  },
+  "excludedGames": {
+    "5906528808": "Match 3 likely restart. No kills, purchases or last hits. The same ten players started another game seven minutes later.",
+    "5906536503": "Match 3 likely restart. No kills, purchases or last hits. The same ten players started 5906553377 before this game ended."
+  },
+  "sheetScores": {
+    "LB2.1": {
+      "teamIds": [8215059, 4820955],
+      "matchIds": [],
+      "score": [2, 0],
+      "note": "Match 5 shows Step Bro I'm Stuck beating Pizzadog 2–0 and advancing to match 7."
+    },
+    "LB2.2": {
+      "teamIds": [8084200, 8272349],
+      "matchIds": [],
+      "score": [0, 2],
+      "note": "Match 6 shows The Funny Zone beating Nebula 2–0 and advancing to match 7."
+    },
+    "LBSF": {
+      "teamIds": [8215059, 8272349],
+      "matchIds": [],
+      "score": [2, 0],
+      "note": "Match 7 shows Step Bro I'm Stuck beating The Funny Zone 2–0 and advancing to match 9."
+    }
+  }
+}

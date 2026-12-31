@@ -61,3 +61,30 @@ export function teamCards(db,leagueId) {
   LEFT JOIN LeagueTeamNames n ON n.TeamId=g.TeamId AND n.LeagueId=g.LeagueId
   GROUP BY g.TeamId ORDER BY GamesPlayed DESC`,leagueId);
 }
+
+export function seasonCards(db, leagues) {
+  const stats = db.prepare(`WITH games AS (
+    SELECT ml.LeagueId,ml.MatchId,m.TeamRad,m.TeamDire,
+      CASE WHEN m.StartTimeUtc>0 THEN m.StartTimeUtc
+        WHEN length(ml.DatePlayed)=10 THEN unixepoch(ml.DatePlayed||'T12:00:00Z')
+        ELSE unixepoch(ml.DatePlayed) END AS Started
+    FROM MatchLeague ml JOIN MatchTeam m USING(MatchId)
+  ), teams AS (
+    SELECT LeagueId,TeamRad AS TeamId FROM games WHERE TeamRad>0
+    UNION SELECT LeagueId,TeamDire FROM games WHERE TeamDire>0
+  ), totals AS (
+    SELECT g.LeagueId, COUNT(DISTINCT g.MatchId) AS GamesPlayed,
+      COUNT(DISTINCT p.PlayerId) FILTER (WHERE p.PlayerId>0) AS Players,
+      MIN(g.Started) AS FirstGame
+    FROM games g LEFT JOIN MatchPlayer p USING(MatchId) GROUP BY g.LeagueId
+  )
+  SELECT l.LeagueId,l.Active,t.FirstGame,COALESCE(t.GamesPlayed,0) AS GamesPlayed,
+    COALESCE(t.Players,0) AS Players,
+    COALESCE(NULLIF((SELECT COUNT(DISTINCT TeamId) FROM LeagueGroups WHERE LeagueId=l.LeagueId AND TeamId>0),0),
+      (SELECT COUNT(*) FROM teams WHERE LeagueId=l.LeagueId)) AS Teams,
+    (b.PlayoffStructure IS NOT NULL AND (l.Active=0 OR (s.GroupEndMatchId>0 AND s.TieBreakerEndMatchId>0))) AS HasPlayoffs
+  FROM LeagueInfo l LEFT JOIN totals t USING(LeagueId)
+    LEFT JOIN PlayoffBracket b USING(LeagueId) LEFT JOIN LeagueStageBoundaries s USING(LeagueId)`).all();
+  const byLeague = new Map(stats.map(row => [row.LeagueId, row]));
+  return leagues.map(league => ({ ...league, ...byLeague.get(league.LeagueId) }));
+}

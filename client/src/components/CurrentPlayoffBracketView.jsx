@@ -35,11 +35,12 @@ export default function CurrentPlayoffBracketView({leagueId}) {
     </>}
   </div>;
   return <div className="current-playoff-bracket">
+    {data?.playoffBracket?.source === 'legacy-sheet' ? <h3>Archived playoffs</h3> :
     <div className="playoff-view-tabs ui-tabs" role="group" aria-label="Playoff views">
       <button type="button" className="ui-tab" aria-pressed={view==='official'} onClick={()=>setView('official')}>Official bracket</button>
       <button type="button" className="ui-tab" aria-pressed={view==='challenge'} onClick={()=>setView('challenge')}>Bracket Challenge</button>
-    </div>
-    {view==='challenge'?<BracketChallenge leagueId={leagueId} resultsRevision={revision} roundDueDates={data?.playoffBracket?.roundDueDates}/>:<>
+    </div>}
+    {view==='challenge' && data?.playoffBracket?.source !== 'legacy-sheet' ? <BracketChallenge leagueId={leagueId} resultsRevision={revision} roundDueDates={data?.playoffBracket?.roundDueDates}/>:<>
     {tools}
     {error&&<p role="alert" className="playoff-error">{error}</p>}
     {!data&&!error&&<p role="status">Loading playoffs…</p>}

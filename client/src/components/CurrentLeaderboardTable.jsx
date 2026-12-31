@@ -73,7 +73,7 @@ export default function CurrentLeaderboardTable({leagueId}) {
           return <tr key={teamKey(team)}
             className={team.Qualification?`leaderboard-qualification-${kind} qualification-${kind}`:undefined}>
             <th scope="row">
-              <LeagueTeamRosterPreview team={team} roster={rosters.get(teamKey(team))} report={rosterReport}
+              <LeagueTeamRosterPreview leagueId={leagueId} team={team} roster={rosters.get(teamKey(team))} report={rosterReport}
                 onRequest={()=>setRostersRequested(true)}/>
               {team.TiebreakerName&&<small className="leaderboard-tiebreaker-name"><span>{team.TiebreakerName}</span>
                 {pool&&<TiebreakerInfo pool={pool}/>}</small>}

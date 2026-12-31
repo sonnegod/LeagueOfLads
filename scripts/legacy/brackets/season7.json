@@ -1,0 +1,24 @@
+{
+  "leagueId": 13177,
+  "firstPlayoffMatchId": 6078423680,
+  "upperByes": [8084200, 8429121],
+  "teams": {
+    "Klankers/Guam": 8429443,
+    "Sheeeeeesh": 8421057,
+    "Five Dudes": 8243842,
+    "MD2L Rejects": 8420405
+  },
+  "untaggedLosers": {
+    "6096647036": { "teamId": 7980069, "referenceMatchId": 6096628043 }
+  },
+  "provisionalScores": {
+    "LBSF": {
+      "matchIds": [6121986372],
+      "note": "Only one game is recorded for Series L. Polar Ass advanced over Role Swap, but the full score and format are unconfirmed."
+    }
+  },
+  "excludedGames": {
+    "6107218213": "Series K likely replay. No purchases in the last 18 minutes and no kills in the last 21. The same ten played again in 6117791347. Polar Ass won both games.",
+    "6131221849": "Grand final likely restart. Zero last hits across all ten players. The same players and heroes started 6131232418 before this game ended."
+  }
+}

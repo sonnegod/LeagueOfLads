@@ -1,0 +1,25 @@
+{
+  "leagueId": 13450,
+  "firstRoundDrops": true,
+  "firstPlayoffMatchId": 6246302221,
+  "teams": {
+    "1st Team all Cursed": 8520488,
+    "Frost Fire Simps": 8520857,
+    "No Banned Players": 8526030,
+    "Five Above Average Dudes": 8520256
+  },
+  "alternateIds": {
+    "8507016": [3845706, 5725310]
+  },
+  "misfiledSeries": {
+    "UBSF2": {
+      "leagueId": 13177,
+      "matchIds": [6262142908, 6262196100, 6262254930],
+      "referenceMatchIds": [6250035373, 6246366158]
+    }
+  },
+  "excludedGames": {
+    "6253659000": "LB1.4 likely restart with zero kills and last hits. The same ten players started 6253660232 less than two minutes later.",
+    "6310432284": "Upper final likely restart with zero kills and last hits. The same ten players started 6310434840 less than four minutes later."
+  }
+}

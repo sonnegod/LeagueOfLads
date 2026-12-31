@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {Link} from 'react-router-dom';
-import {generatePlayoffBracket,playoffMatches,playoffLabels,playoffFormat,playoffHasResult,playoffResult,resolvePlayoffProgression,suggestPlayoffSeeding} from '../../../shared/playoffBracket.js';
+import {generatePlayoffBracket,playoffMatches,playoffLabels,playoffFormat,playoffHasResult,playoffResult,playoffStartingSlots,resolvePlayoffProgression,reversePlayoffDrops,suggestPlayoffSeeding} from '../../../shared/playoffBracket.js';
 import PlayoffBracketBoard from './PlayoffBracketBoard';
 import BracketChallengeAdmin from './BracketChallengeAdmin';
 import {finalFormats} from '../../../shared/fixtureFormats.js';
@@ -106,10 +106,11 @@ export default function PlayoffBracketEditor() {
   }
   function assign(matchId,slot,value) {
     const next=structuredClone(bracket),match=playoffMatches(next).find(item=>item.id===matchId),old=match[`team${slot}Id`],id=Number(value)||null;
-    const first=[...next.upperBracket[0].matches,...next.lowerBracket[0].matches];
     const put=(target,position,teamId)=>{const team=teams.find(item=>item.TeamId===teamId);target[`team${position}Id`]=teamId;
       target[`team${position}Name`]=team?.TeamName||null;target[`team${position}Seed`]=team?.Seed||null;};
-    if(id)for(const target of first)for(const position of [1,2])if((target.id!==matchId||position!==slot)&&Number(target[`team${position}Id`])===id)put(target,position,old);
+    if(id)for(const {match:target,slot:position} of playoffStartingSlots(next)) {
+      if(Number(target[`team${position}Id`])===id)put(target,position,old);
+    }
     put(match,slot,id);const resolved=resolvePlayoffProgression(next);
     if(resolved.errors.length)return setError(resolved.errors[0]);setBracket(resolved.bracket);setMessage('');
   }
@@ -130,8 +131,9 @@ export default function PlayoffBracketEditor() {
       setData(value);setBracket(value.playoffBracket);setNewResults(false);setSelectedId(null);setMessage('Playoff bracket saved.');
     }catch(cause){setError(cause.message);}finally{setSaving(false);}
   }
-  const slots=matches.filter(match=>match.round===1&&['upper','lower'].includes(match.bracket));
-  const assigned=slots.reduce((sum,match)=>sum+Number(Boolean(match.team1Id))+Number(Boolean(match.team2Id)),0);
+  const slots=playoffStartingSlots(bracket);
+  const assigned=slots.filter(({match,slot})=>match[`team${slot}Id`]).length;
+  const drops=matches.filter(match=>match.loserTo);
   const ready=Boolean(bracket)&&assigned===teams.length&&teams.length>0&&bracket.grandFinals.every(match=>finalFormats.includes(playoffFormat(match)));
   return <div className="playoff-bracket-editor">
     <div className="playoff-editor-toolbar"><div><button type="button" className="ui-button-primary" disabled={saving||!dirty||!ready||Boolean(selected)} onClick={save}>{saving?'Saving…':data?.playoffBracket?'Save bracket':'Publish bracket'}</button>
@@ -146,16 +148,26 @@ export default function PlayoffBracketEditor() {
     {bracket&&<>
       <details className="playoff-starting-teams" open={!data.playoffBracket}>
         <summary>Starting teams <span>{assigned} / {teams.length} assigned{seedingLocked?' · Seeding locked':''}</span></summary>
-        <div className="playoff-setup-content"><div className="playoff-panel-heading"><p>{seedingLocked?'The starting matchups are fixed.':"Suggest matchups from the saved seed order, then select teams to swap starting slots."}</p>
+        <div className="playoff-setup-content">
+          <div className="playoff-panel-heading">
+            <p aria-live="polite"><strong>{matches.length} series · {bracket.upperBracket.length} upper rounds · {bracket.lowerBracket.length} lower rounds</strong><br/>
+              Upper losses move to {drops.map(match=>labels.get(match.id)+' → '+labels.get(match.loserTo)).join(' · ')}</p>
+            {!data.playoffBracket&&bracket.upperBracket.some(round=>round.matches.length>1)&&
+              <button type="button" disabled={seedingLocked||saving||Boolean(selected)} onClick={()=>{
+                setBracket(reversePlayoffDrops(bracket));setMessage('Reversed the order of upper losses in each round. Review the paths before publishing.');
+              }}>Reverse drop order</button>}
+          </div>
+          <div className="playoff-panel-heading"><p>{seedingLocked?'The starting matchups are fixed.':"Suggest matchups from the saved seed order, then select teams to swap starting slots."}</p>
           <button type="button" disabled={seedingLocked||saving} onClick={()=>{setBracket(suggestPlayoffSeeding(bracket,teams));setMessage('Suggested matchups filled. Review them before publishing.');}}>Suggest matchups</button></div>
           <div className="playoff-pools">{[['upper','Upper bracket'],['lower','Lower bracket']].map(([pool,title])=><section key={pool} className={`playoff-pool ${pool}`}><h4>{title} · {teams.filter(team=>team.Bracket===pool).length} teams</h4>
-            {slots.filter(match=>match.bracket===pool).flatMap(match=>[1,2].map(slot=>{
+            {pool==='lower'&&!teams.some(team=>team.Bracket===pool)&&<small>All teams start in the upper bracket.</small>}
+            {slots.filter(({match})=>match.bracket===pool).map(({match,slot})=>{
               const team=teams.find(item=>item.TeamId===Number(match[`team${slot}Id`]));
               return <label className="playoff-starting-slot" key={`${match.id}:${slot}`}><span>{labels.get(match.id)} · {slot}</span>
                 <select aria-label={`${labels.get(match.id)} team ${slot}`} value={match[`team${slot}Id`]||''} disabled={seedingLocked||saving} onChange={event=>assign(match.id,slot,event.target.value)}>
                   <option value="">Select team</option>{teams.filter(item=>item.Bracket===pool).map(item=><option key={item.TeamId} value={item.TeamId}>#{item.Seed} · {String(item.TeamName)}</option>)}</select>
-                {team&&<small>{sourceLabel(team)}</small>}</label>;
-            }))}</section>)}</div>
+                {(team||match.round>1)&&<small>{[match.round>1&&`Bye to round ${match.round}`,sourceLabel(team)].filter(Boolean).join(' · ')}</small>}</label>;
+            })}</section>)}</div>
         </div>
       </details>
       <div className={`playoff-editor-layout${selected?' has-selection':''}`}>

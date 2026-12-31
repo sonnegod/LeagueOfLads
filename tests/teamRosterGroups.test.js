@@ -29,3 +29,12 @@ test('without a saved roster the directory keeps every player and the profile ke
   const lineup = {Source:'match_lineup', players:players.slice(0,5)};
   assert.deepEqual(teamRosterGroups(lineup,players), {members:lineup.players, standIns:[]});
 });
+
+test('historical rosters keep game counts and other players available', () => {
+  for (const Source of ['generated','corrected','championship']) {
+    const {members,standIns} = teamRosterGroups({...roster,Source},players);
+    assert.equal(members.length,5);
+    assert.equal(members[0].GamesPlayed,3);
+    assert.deepEqual(standIns,[players[0],players[5]]);
+  }
+});

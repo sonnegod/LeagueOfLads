@@ -1,9 +1,9 @@
 import './TeamStandIns.css';
 
-export default function TeamStandIns({ count, children }) {
+export default function TeamStandIns({ count, roster, children }) {
   if (!count) return null;
   return <details className="team-stand-ins">
-    <summary>Stand-ins ({count})</summary>
+    <summary>{roster?.Source === 'signup' ? 'Stand-ins' : 'Other players'} ({count})</summary>
     {children}
   </details>;
 }

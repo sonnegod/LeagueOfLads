@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
-import {playerCards,playerSeasonTeams,teamCards} from '../config/directoryStats.js';
+import {playerCards,playerSeasonTeams,seasonCards,teamCards} from '../config/directoryStats.js';
 
 function fixture(t) {
   const db = new Database(':memory:');
@@ -27,6 +27,32 @@ function fixture(t) {
   `);
   return db;
 }
+
+test('season cards keep the published champion, last match and empty seasons, and count distinct participants',t=>{
+  const db = fixture(t);
+  db.exec(`
+    ALTER TABLE LeagueInfo ADD Active INTEGER DEFAULT 0;
+    ALTER TABLE MatchTeam ADD StartTimeUtc INTEGER;
+    ALTER TABLE MatchLeague ADD DatePlayed TEXT;
+    UPDATE MatchTeam SET StartTimeUtc=1000+MatchId;
+    UPDATE LeagueInfo SET Active=1 WHERE LeagueId=2;
+    INSERT INTO LeagueInfo VALUES(3,'Empty',0);
+    CREATE TABLE PlayoffBracket(LeagueId INTEGER,PlayoffStructure TEXT);
+    CREATE TABLE LeagueStageBoundaries(LeagueId INTEGER,GroupEndMatchId INTEGER,TieBreakerEndMatchId INTEGER);
+    CREATE TABLE LeagueGroups(LeagueId INTEGER,TeamId INTEGER);
+    INSERT INTO LeagueGroups VALUES(2,10),(2,20),(2,30);
+    INSERT INTO LeagueStageBoundaries VALUES(2,10,10);
+    INSERT INTO PlayoffBracket VALUES(2,'{}');
+    INSERT INTO MatchPlayer VALUES(4,7,4,1,3,1,1);
+  `);
+  const [active,old,empty]=seasonCards(db,[{LeagueId:2},{LeagueId:1,WinnerTeamId:10,LastMatchId:4},{LeagueId:3}]);
+  assert.deepEqual([active.Active,active.HasPlayoffs,active.Teams,active.GamesPlayed],[1,1,3,2]);
+  assert.deepEqual([old.WinnerTeamId,old.LastMatchId,old.HasPlayoffs,old.Teams,old.Players,old.GamesPlayed],[10,4,0,2,2,4]);
+  assert.equal(old.FirstGame,1001);
+  assert.deepEqual([empty.GamesPlayed,empty.Players,empty.Teams,empty.FirstGame],[0,0,0,null]);
+  db.exec("INSERT INTO PlayoffBracket VALUES(1,'{}')");
+  assert.equal(seasonCards(db,[{LeagueId:1}])[0].HasPlayoffs,1);
+});
 
 test('player cards scope KDA, wins and recent results to the selected season',t=>{
   const db = fixture(t);

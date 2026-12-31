@@ -113,6 +113,7 @@ test('rename, regroup, and link before any game preserve signup identity and upd
     assert.deepEqual(db.prepare('SELECT * FROM LeagueGroups').all(), [{ LeagueId: 100, TeamId: 50, GroupId: 2 }]);
     assert.equal(db.prepare('SELECT ExternalTeamId FROM SeasonTeams WHERE TeamSubmissionId = 1').get().ExternalTeamId, 50);
     assert.equal(leagueTeamLink(view(db).teams.find(t => t.EntryId === 10)), '/team/50');
+    assert.equal(leagueTeamLink(view(db).teams.find(t => t.EntryId === 10), 100), '/team/50?leagueId=100');
     assert.equal(view(db).players.find(p => p.PlayerId === 1).TeamSubmissionId, 1);
     assert.equal(audits.length, 2);
     assert.deepEqual(rebuilds, [100, 100]);

@@ -3,6 +3,7 @@ import db from '../database.js';
 import { submissionsCsv } from '../config/submissionsCsv.js';
 import { createAdminScheduleRouter, createPublicScheduleRouter } from './seasonScheduleRoutes.js';
 import { readOpenSurveyLinks } from '../config/surveyStore.js';
+import { reviewLegacyRosters, correctLegacyRoster } from '../config/legacyTeamRosters.js';
 
 export const publicSeasonRoutes = express.Router();
 export const adminSeasonRoutes = express.Router();
@@ -361,6 +362,23 @@ adminSeasonRoutes.get('/completed', (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   try { return res.json({ seasons: db.seasons.completedChampions() }); }
   catch (error) { return respond(res, error); }
+});
+
+adminSeasonRoutes.get('/:seasonId/historical-rosters', (req, res) => {
+  const seasonId = id(req.params.seasonId);
+  if (!seasonId) return res.status(400).json({ error: 'Invalid season' });
+  res.set('Cache-Control', 'private, no-store');
+  try { return res.json({ teams: reviewLegacyRosters(db.db, seasonId) }); }
+  catch (error) { return respond(res, error); }
+});
+
+adminSeasonRoutes.patch('/:seasonId/historical-rosters/:teamId', (req, res) => {
+  const seasonId = id(req.params.seasonId), teamId = id(req.params.teamId);
+  if (!seasonId || !teamId) return res.status(400).json({ error: 'Invalid season or team' });
+  try {
+    correctLegacyRoster(db.db, seasonId, teamId, req.body || {}, db.seasons.audit);
+    return res.json({ teams: reviewLegacyRosters(db.db, seasonId) });
+  } catch (error) { return respond(res, error); }
 });
 
 adminSeasonRoutes.get('/:seasonId/championCandidates', (req, res) => {

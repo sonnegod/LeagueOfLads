@@ -63,6 +63,19 @@
   border: 0 !important; background: transparent !important; font-size: 13px; padding: 5px; cursor: pointer;
 }
 .directory-footer .directory-action:hover { color: white !important; background: var(--surface-soft) !important; }
+.season-active {
+  color: #5ee4b4; background: #113436; border-radius: 6px; padding: 3px 7px;
+  font-size: 12px; font-weight: 650;
+}
+.season-champion {
+  display: flex; gap: 8px; align-items: center; margin: 0 16px 14px;
+  font-size: 14px; color: var(--muted-text); min-height: 21px;
+}
+.season-champion svg { flex: none; }
+.season-champion:has(a) svg { color: #fbbf24; }
+.season-champion a { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.season-directory .directory-footer { min-height: 40px; font-size: 13px; color: var(--muted-text); }
+.season-directory .directory-footer span a { margin-left: 4px; }
 .directory-more { margin-top: 20px; display: flex; justify-content: center; align-items: center; gap: 12px; }
 .directory-more span { font-size: 13px; color: var(--muted-text); }
 .directory-dialog {
@@ -86,6 +99,7 @@
 .directory-breakdown details { margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--border); }
 .directory-breakdown summary { cursor: pointer; color: #bfdbfe; font-size: 13px; }
 @media(max-width:767px) {
+  .season-directory .directory-heading>.ui-tabs { grid-column: 1/-1; justify-self: start; margin-left: 0; }
   .directory-page .directory-heading {
     display: grid; grid-template-columns: minmax(0,1fr) auto; margin-top: 0; gap: 8px;
   }

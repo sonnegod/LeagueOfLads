@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, useEffect, useRef } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import TeamRecentMatches from '../components/TeamRecentMatches';
 import TeamPlayers from '../components/TeamPlayers';
 import LeagueFilter from '../components/LeagueFilter';
@@ -30,7 +30,15 @@ export default function TeamPage() {
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
   const [activeTab, setActiveTab] = useState('home');
-  const [selectedLeague, setSelectedLeague] = useState('all');
+  const [search, setSearch] = useSearchParams();
+  const league = search.get('leagueId');
+  const selectedLeague = /^[1-9]\d*$/.test(league) ? league : 'all';
+  function setSelectedLeague(value) {
+    const next = new URLSearchParams(search);
+    if (value === 'all') next.delete('leagueId');
+    else next.set('leagueId', value);
+    setSearch(next, { replace: true, preventScrollReset: true });
+  }
   const [teamLeagues, setTeamLeagues] = useState([]);
   const loadedTeamIdRef = useRef(null);
   const [resultsRevision,setResultsRevision]=useState(0);

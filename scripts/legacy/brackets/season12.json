@@ -1,0 +1,22 @@
+{
+  "leagueId": 14993,
+  "teams": {
+    "Herbiboars": 9003789,
+    "Cephalopods": 8997917,
+    "Royal Star": 5011874,
+    "Bloosher": 8173344,
+    "brood = no father": 8991981,
+    "Corg Club 2.0": 8350476,
+    "Daves": 8991983,
+    "Nightmare": 9004443,
+    "Mo Filski": 8742589,
+    "Karantanamo": 9004974,
+    "Cello's Pizzeria": 8993176
+  },
+  "alternateIds": {
+    "8350476": [8733335]
+  },
+  "excludedGames": {
+    "7133411488": "M16 (LB3.2) likely restart. No kills, last hits or XP."
+  }
+}

@@ -7,7 +7,7 @@ export function rosterDisplayMembers(roster) {
 export function teamRosterGroups(roster, players) {
   if (!roster) return { members: players, standIns: [] };
   const members = rosterDisplayMembers(roster);
-  if (roster.Source !== 'signup') return { members, standIns: [] };
+  if (roster.Source === 'match_lineup') return { members, standIns: [] };
 
   const remaining = new Map(players.map(player => [String(player.PlayerId), player]));
   const starters = members.map(member => {

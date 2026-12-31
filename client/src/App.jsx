@@ -12,7 +12,6 @@ import AwardsPage from './pages/AwardsPage';
 import TeamPage from './pages/TeamPage';
 import DirectoryPage from './pages/DirectoryPage';
 import LeaguePage from './pages/LeaguePage';
-import LeaguesPage from './pages/LeaguesPage';
 import MatchPage from './pages/MatchPage';
 import MatchesPage from './pages/MatchesPage';
 import SearchPage from "./pages/SearchPage";
@@ -51,7 +50,7 @@ export default function App() {
         <Route path="/team" element={<DirectoryPage key="team" kind="team" />} />
         <Route path="/h2h" element={<HeadToHeadPage />} />
         <Route path="/player" element={<DirectoryPage key="player" kind="player" />} />
-        <Route path="/league" element={<LeaguesPage />} />
+        <Route path="/league" element={<DirectoryPage key="league" kind="league" />} />
         <Route path="/league/:leagueId" element={<LeaguePage />} />
         <Route path="/match" element={<MatchesPage />} />
         <Route path="/search" element={<SearchPage />} />

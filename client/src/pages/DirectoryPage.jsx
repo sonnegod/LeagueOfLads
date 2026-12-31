@@ -5,6 +5,8 @@ import LeagueFilter from '../components/LeagueFilter';
 import TeamLogo from '../components/TeamLogo';
 import {useLeagues} from '../context/LeagueContext';
 import {PlayerChampionshipTrophies} from '../components/PlayerAwards';
+import {seasonName} from '../utils/seasonName';
+import SeasonCard from './SeasonCard';
 import DirectoryDetails from './DirectoryDetails';
 import './DirectoryPage.css';
 
@@ -12,7 +14,7 @@ const batchSize = 36;
 const names = new Intl.Collator(undefined, {sensitivity:'base', numeric:true});
 const accents = ['#60a5fa','#2dd4bf','#c084fc','#fbbf24','#fb7185','#38bdf8','#a3e635'];
 const sortKeys = {name:'Name', GamesPlayed:'Games', WinPercentage:'Win %'};
-const seasonName = name=>name.replace(/^League of Lads (?=Season )/i,'');
+const seasonSortKeys = {LeagueId:'Season', Teams:'Teams', Players:'Players', GamesPlayed:'Games'};
 
 function RecentResults({games}) {
   return <div className="directory-form" aria-label="Recent results, oldest to newest">
@@ -61,12 +63,14 @@ function DirectoryCard({entry,kind,action,onDetails}) {
 
 export default function DirectoryPage({kind}) {
   const team = kind==='team';
-  const title = team?'Teams':'Players';
+  const season = kind==='league';
+  const title = season?'Seasons':team?'Teams':'Players';
+  const plural = title.toLowerCase();
   const {leagues} = useLeagues();
   const seasonOptions = leagues.map(row=>({...row,LeagueName:seasonName(row.LeagueName)}));
   const [league,setLeague] = useState('all');
   const [search,setSearch] = useState('');
-  const [sort,setSort] = useState({key:'GamesPlayed',ascending:false});
+  const [sort,setSort] = useState({key:season?'LeagueId':'GamesPlayed',ascending:false});
   const [limit,setLimit] = useState(batchSize);
   const [entries,setEntries] = useState(null);
   const [error,setError] = useState(false);
@@ -86,7 +90,8 @@ export default function DirectoryPage({kind}) {
         const data = await res.json();
         const rows = team?data.teams:data;
         if (!controller.signal.aborted) setEntries(rows.map(row=>({
-          ...row,id:team?row.TeamId:row.PlayerId,name:String((team?row.TeamName:row.PlayerName)??'Unknown'),
+          ...row,id:season?row.LeagueId:team?row.TeamId:row.PlayerId,
+          name:String((season?row.LeagueName:team?row.TeamName:row.PlayerName)??'Unknown'),
         })));
       } catch {
         if (!controller.signal.aborted) setError(true);
@@ -94,7 +99,7 @@ export default function DirectoryPage({kind}) {
     }
     load();
     return ()=>controller.abort();
-  },[kind,team,leagueQuery,retry]);
+  },[kind,team,season,leagueQuery,retry]);
 
   function changeSort(key) {
     setSort({key,ascending:key===sort.key?!sort.ascending:key==='name'});
@@ -102,7 +107,8 @@ export default function DirectoryPage({kind}) {
   }
 
   const query = search.trim().toLowerCase();
-  const rows = (entries||[]).filter(entry=>entry.name.toLowerCase().includes(query)).sort((a,b)=>{
+  const rows = (entries||[]).filter(entry=>entry.name.toLowerCase().includes(query)
+    || (season && entry.WinnerTeamName?.toLowerCase().includes(query))).sort((a,b)=>{
     const {key,ascending} = sort;
     if ((a[key]==null)!==(b[key]==null)) return a[key]==null?1:-1;
     const delta = key==='name'?names.compare(a.name,b.name):a[key]-b[key];
@@ -110,32 +116,33 @@ export default function DirectoryPage({kind}) {
   });
   const Direction = sort.ascending?ArrowUp:ArrowDown;
 
-  return <div className="ui-page directory-page">
+  return <div className={`ui-page directory-page${season?' season-directory':''}`}>
     <header className="ui-tab-heading directory-heading">
       <h1>{title} {entries&&<span>{rows.length}</span>}</h1>
       <label className="directory-search"><Search size={16} aria-hidden="true"/>
-        <input type="search" placeholder={`Search ${kind}s`} aria-label={`Search ${kind}s`} value={search}
+        <input type="search" placeholder={season?'Season or team':`Search ${plural}`} aria-label={season?'Search seasons or champions':`Search ${plural}`} value={search}
           onChange={event=>{setSearch(event.target.value);setLimit(batchSize);}}/>
       </label>
-      <label className="directory-league"><span>Season</span>
+      {!season&&<label className="directory-league"><span>Season</span>
         <LeagueFilter leagues={seasonOptions} value={league} onChange={value=>{setLeague(value);setLimit(batchSize);}}/>
-      </label>
-      <div className="ui-tabs" role="group" aria-label={`Sort ${kind}s`}>
-        {Object.entries(sortKeys).map(([key,label])=><button className="ui-tab" key={key} type="button"
+      </label>}
+      <div className="ui-tabs" role="group" aria-label={`Sort ${plural}`}>
+        {Object.entries(season?seasonSortKeys:sortKeys).map(([key,label])=><button className="ui-tab" key={key} type="button"
           aria-pressed={sort.key===key} onClick={()=>changeSort(key)}>
           {label}{sort.key===key&&<Direction size={14} aria-label={sort.ascending?'Ascending':'Descending'}/>}
         </button>)}
       </div>
     </header>
-    {error ? <p role="alert">Couldn’t load {kind}s. <button onClick={()=>setRetry(retry+1)}>Retry</button></p>
-      :!entries ? <p role="status">Loading {kind}s…</p>
-      :!rows.length ? <p role="status">No {kind}s found{query?' for this search':''}.</p>
+    {error ? <p role="alert">Couldn’t load {plural}. <button onClick={()=>setRetry(retry+1)}>Retry</button></p>
+      :!entries ? <p role="status">Loading {plural}…</p>
+      :!rows.length ? <p role="status">No {plural} found{query?' for this search':''}.</p>
       :<div className="directory-grid">
-        {rows.slice(0,limit).map(entry=><DirectoryCard key={entry.id} entry={entry} kind={kind} action={action}
-          onDetails={()=>setSelected(entry)}/>)}
+        {rows.slice(0,limit).map(entry=>season
+          ? <SeasonCard key={entry.id} season={entry} accent={accents[entry.id%accents.length]}/>
+          : <DirectoryCard key={entry.id} entry={entry} kind={kind} action={action} onDetails={()=>setSelected(entry)}/>)}
       </div>}
     {rows.length>limit&&<div className="directory-more">
-      <button type="button" onClick={()=>setLimit(limit+batchSize)}>Show more {kind}s</button>
+      <button type="button" onClick={()=>setLimit(limit+batchSize)}>Show more {plural}</button>
       <span>{limit} of {rows.length}</span>
     </div>}
     {selected&&<DirectoryDetails kind={kind} entry={selected} action={action} leagueQuery={leagueQuery} onClose={()=>setSelected(null)}/>}

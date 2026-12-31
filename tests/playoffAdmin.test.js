@@ -6,7 +6,9 @@ import {readPlayoffBracket,playoffSeriesCandidates} from '../config/playoffBrack
 import {refreshSeriesLifecycle,advanceCompletedPlayoffSeries} from '../config/seriesLifecycle.js';
 import {createPlayoffRouter} from '../routes/playoffRoutes.js';
 import {ScheduleStore} from '../betting/scheduleStore.js';
-import {playoffMatches,playoffLabels,playoffSlotLabel,playoffResult} from '../shared/playoffBracket.js';
+import {generatePlayoffBracket,playoffMatches,playoffLabels,playoffSlotLabel,playoffResult,playoffStartingSlots,reversePlayoffDrops,suggestPlayoffSeeding} from '../shared/playoffBracket.js';
+import {playoffPlacements} from '../config/playerPlacements.js';
+import {projectChallengePicks,snapshotChallengeBracket} from '../shared/bracketChallenge.js';
 
 function recordedSeries(f,{id=50,stage='p',leagueId=100,teams=[1,4],winners=[1],bestOf=null,bracketMatchId=null}={}) {
   f.db.prepare('INSERT OR IGNORE INTO LeagueInfo VALUES(?,?,0)').run(leagueId,'Other league');
@@ -126,6 +128,59 @@ test('seed suggestions fill both qualified pools once and paths have unique read
     assert.equal(saved.playoffBracket.grandFinals[0].bestOf,5);
     assert.ok(saved.result.every(team=>['Moon','Sun'].includes(team.GroupName)));
   }finally{f.close();}
+});
+
+for(const [upper,lower] of [[6,4],[8,4],[7,5],[8,0],[4,3]]) {
+  test(`a ${upper} upper / ${lower} lower draw publishes, advances, scores picks and places every entrant`,t=>{
+    const f=fixture(upper);
+    t.after(f.close);
+    f.db.prepare('DELETE FROM PlayoffSeeding WHERE TeamId>?').run(upper+lower);
+    const teams=readPlayoffBracket(f.db,100).result;
+    const draw=suggestPlayoffSeeding(generatePlayoffBracket(teams),teams);
+    draw.grandFinals[0].bestOf=5;
+    const slots=playoffStartingSlots(draw);
+    assert.equal(slots.length,teams.length);
+    assert.equal(playoffMatches(draw).length,2*upper+lower-2);
+    if(upper===6) {
+      assert.deepEqual(draw.upperBracket[1].matches.map(match=>match.team1Seed),[1,2]);
+      assert.deepEqual(draw.lowerBracket.map(round=>round.matches.length),[2,2,2,1,1]);
+    }
+    if(upper===8&&lower===4) {
+      assert.ok(draw.lowerBracket[0].matches.every(match=>match.team1Id&&!match.team2Id));
+      assert.equal(playoffSlotLabel(draw,'lb-r1-m1',2),'Loser of UB1');
+    }
+    if(!lower) {
+      assert.equal(playoffSlotLabel(draw,'lb-r1-m1',1),'Loser of UB1');
+      assert.equal(playoffSlotLabel(draw,'lb-r1-m1',2),'Loser of UB2');
+    }
+    let bracket=f.save(draw).playoffBracket;
+    const board=snapshotChallengeBracket(bracket),picks={};
+    while(!playoffResult(bracket.grandFinals[0]).complete) {
+      const ready=playoffMatches(bracket).filter(m=>m.team1Id&&m.team2Id&&!playoffResult(m).complete);
+      assert.ok(ready.length);
+      for(const match of ready) {
+        match.team1Score=match.bracket==='grand'?3:2;
+        picks[match.id]=match.team1Id;
+      }
+      bracket=f.save(bracket).playoffBracket;
+    }
+    assert.deepEqual(projectChallengePicks(board,picks).picks,picks);
+    const places=playoffPlacements({playoffBracket:bracket});
+    assert.deepEqual(new Set(places.keys()),new Set(teams.map(t=>t.TeamId)));
+  });
+}
+
+test('only a complete drop reversal can be selected and publishing freezes it',t=>{
+  const f=fixture(8);
+  t.after(f.close);
+  const reversed=reversePlayoffDrops(f.bracket);
+  const partial=structuredClone(reversed);
+  partial.upperBracket[1]=f.bracket.upperBracket[1];
+  assert.throws(()=>f.save(partial),/match paths/);
+  const saved=f.save(reversed).playoffBracket;
+  assert.equal(playoffSlotLabel(saved,'lb-r2-m1',2),'Loser of UB4');
+  assert.equal(playoffSlotLabel(saved,'lb-r4-m1',2),'Loser of UB5');
+  assert.throws(()=>f.save(f.bracket),/match paths/);
 });
 
 test('upper semifinal losers cross over to avoid a rematch with their first-round opponents',()=>{

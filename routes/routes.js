@@ -10,7 +10,8 @@ import { createSiteAnalyticsRouter } from './siteAnalyticsRoutes.js';
 import { excludedVisitor } from '../config/siteAnalytics.js';
 
 import db from '../database.js';
-import { playerCards, playerSeasonTeams, teamCards } from '../config/directoryStats.js';
+import { playerCards, playerSeasonTeams, seasonCards, teamCards } from '../config/directoryStats.js';
+import { playerPlacements } from '../config/playerPlacements.js';
 import { teamLogoId, withTeamLogos } from '../config/teamLogos.js';
 import dbBet from '../databaseBet.js';
 import dbPublic from '../databasePublic.js';
@@ -1800,6 +1801,7 @@ router.get('/player/:accountId', async (req, res) => {
       playerStats,
       playerHeroStats,
       playerTeamStats,
+      placements: playerPlacements(db.db, accountId),
       ...currentLeagueId
     });
   } catch (err) {
@@ -2117,7 +2119,7 @@ router.get('/leagues', async (req, res) => {
 
     if (!leagues) return res.status(404).json({ error: 'Leagues not found' });
 
-    res.json(leagues);
+    res.json(req.query.cards === '1' ? seasonCards(db.db, leagues) : leagues);
 
   } catch (err) {
     res.status(500).json({ error: 'Internal server error' });

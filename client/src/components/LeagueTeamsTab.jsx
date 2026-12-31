@@ -30,13 +30,14 @@ export default function LeagueTeamsTab({ leagueId }) {
     className="league-roster-group" key={group.GroupId ?? 'other'} aria-label={group.GroupName}>
     <h2>{group.GroupName}</h2>
     <div className="league-roster-cards">{group.teams.map(team => {
-      const href = leagueTeamLink(team);
+      const href = leagueTeamLink(team, leagueId);
       return <article className="league-roster-card" key={team.EntryId != null ? `entry:${team.EntryId}` : `team:${team.TeamId}`}>
         <header><h3>{href ? <Link to={href} target="_blank" rel="noopener noreferrer">{team.TeamName}</Link> : team.TeamName}</h3>
           <div className="league-roster-header-meta"><DotabuffLink teamId={team.TeamId} name={team.TeamName} />
             <div className="league-roster-record"><span>{team.GamesPlayed ?? 0} GP</span>
               <span>{team.WinPercentage == null ? '—' : `${Number(team.WinPercentage).toLocaleString(undefined, { maximumFractionDigits: 1 })}%`} WR</span>
             </div></div></header>
+        {team.Source === 'generated' && <small>Estimated roster</small>}
         {team.players.length || team.pendingSlots.length ? <ul>{team.players.map(player => <li key={player.PlayerId}>
           <Link to={`/player/${player.PlayerId}`}>{player.PlayerName}</Link>
           <DotabuffLink playerId={player.PlayerId} name={player.PlayerName} />

@@ -1,0 +1,17 @@
+{
+  "leagueId": 13807,
+  "firstPlayoffMatchId": 6479734095,
+  "teams": {
+    "No Tidehunter 2.0": 8649678,
+    "Head Bonk": 8648309,
+    "Cuh is Stupid Noob": 8648686,
+    "Feast of US East": 8639584,
+    "Almost Average": 8649667,
+    "Long Tall Eyelash": 8649203,
+    "Paypal Us 30k": 8639574,
+    "Canoe / Canoobs": 8481374
+  },
+  "excludedGames": {
+    "6529957986": "Series 20 (UBF) likely restart. No kills or last hits. The same ten players started the deciding game four minutes later."
+  }
+}

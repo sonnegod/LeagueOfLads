@@ -1,0 +1,28 @@
+{
+  "leagueId": 12300,
+  "firstPlayoffMatchId": 5657110745,
+  "mirrorUpperDrops": true,
+  "teams": {
+    "Vibecat": 8095823,
+    "DarkW": 5079706,
+    "Alberts the Puppets": 7998857
+  },
+  "untaggedLosers": {
+    "5666683145": { "teamId": 8105248, "referenceMatchId": 5666652968 }
+  },
+  "excludedGames": {
+    "5658448985": "Match 16 likely restart. No kills or last hits. The same teams started the deciding game 15 minutes later."
+  },
+  "sheetScores": {
+    "UB1.1": {
+      "matchIds": [5664131018, 5664178283],
+      "score": [1, 2],
+      "note": "One win per team is recorded. Match 13 shows Mr.Trickz and The Manlets beating Maximum Waige 2–1 and advancing to match 21."
+    },
+    "UBSF2": {
+      "matchIds": [5676361135],
+      "score": [2, 0],
+      "note": "One semifinal win over Polar Ass is recorded. Match 22 shows DarkW winning 2–0 and advancing to match 27."
+    }
+  }
+}

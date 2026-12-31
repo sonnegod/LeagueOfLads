@@ -4,6 +4,7 @@ import PlayerStatsTable from "../components/PlayerStatsTable";
 import { Link } from 'react-router-dom';
 import { PlayerHeroesTable, PlayerTeamsTable } from '../components/DetailSummaryTables';
 import PlayerHomeTab from '../components/PlayerHomeTab';
+import PlayerPlacements from '../components/PlayerPlacements';
 import LeagueFilter from '../components/LeagueFilter';
 import DotabuffLink from '../components/DotabuffLink';
 import PlayerAwards, { PlayerAwardHighlights, PlayerChampionshipTrophies } from '../components/PlayerAwards';
@@ -82,7 +83,7 @@ export default function PlayerPage() {
   if (loading) return <div>Loading player info...</div>;
   if (!playerData) return <div>Player not found.</div>;
 
-  const { playerStats, playerTeamStats } = playerData;
+  const { playerStats, playerTeamStats, placements = [] } = playerData;
   const playerLeagues = getPlayerLeagues(playerStats);
   const selectedPlayerStats = selectedLeague === 'all'
     ? playerStats
@@ -105,6 +106,7 @@ export default function PlayerPage() {
         </div>
         <div className="ui-tabs" role="group" aria-label="Player sections">
           <button className="ui-tab" aria-pressed={activeTab === 'home'} onClick={() => setActiveTab('home')} style={activeTab === 'home' ? activeTabStyle : tabStyle}>Home</button>
+          <button className="ui-tab" aria-pressed={activeTab === 'placements'} onClick={() => setActiveTab('placements')} style={activeTab === 'placements' ? activeTabStyle : tabStyle}>Placements</button>
           <button className="ui-tab" aria-pressed={activeTab === 'performance'} onClick={() => setActiveTab('performance')}>Performance</button>
           <button className="ui-tab" aria-pressed={activeTab === 'season'} onClick={() => setActiveTab('season')} style={activeTab === 'season' ? activeTabStyle : tabStyle}>Season Stats</button>
           <button className="ui-tab" aria-pressed={activeTab === 'allMatches'} onClick={() => setActiveTab('allMatches')} style={activeTab === 'allMatches' ? activeTabStyle : tabStyle}>Total Matches</button>
@@ -120,7 +122,7 @@ export default function PlayerPage() {
       <PlayerAwardHighlights awards={selectedAwards} loading={!currentAwards} error={currentAwards?.error}
         onViewAll={() => setActiveTab('awards')} />
 
-      {(activeTab === 'home' || activeTab === 'season' || activeTab === 'allMatches' || activeTab === 'heroes' || activeTab === 'teammates' || activeTab === 'awards') && (
+      {activeTab !== 'performance' && activeTab !== 'teams' && (
         <div className="detail-page-filter">
           <LeagueFilter
             leagues={playerLeagues}
@@ -145,6 +147,7 @@ export default function PlayerPage() {
           playerTeamStats={playerTeamStats}
         />
       )}
+      {activeTab === 'placements' && <PlayerPlacements rows={placements} selectedLeague={selectedLeague} />}
       {activeTab === 'season' && <div className="detail-table-scroll"><PlayerStatsTable data={selectedSeasonStats} /></div>}
       {activeTab === 'allMatches' && <div className="detail-table-scroll"><PlayerStatsTable data={selectedPlayerStats} /></div>}
       {activeTab === 'heroes' && <PlayerHeroesTable rows={selectedHeroStats} />}

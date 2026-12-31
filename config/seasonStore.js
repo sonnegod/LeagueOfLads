@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import TeamRosterStore from './teamRosterStore.js';
 import SeasonScheduleStore from './seasonScheduleStore.js';
 import { backfillLegacyChampions } from './legacyLeagueChampions.js';
+import { initializeLegacyRosters } from './legacyTeamRosters.js';
 import { ensureChampionshipRosterSchema, hasSignupRoster, CHAMPIONSHIP_ROSTER_PLAYERS_SQL } from './championshipRoster.js';
 import { screenshotMimeFromBytes } from '../shared/screenshotFormat.js';
 import { applySignupSlotOverrides, pendingSlotOverrides } from './pendingRosterSlots.js';
@@ -172,6 +173,7 @@ export default class SeasonStore {
           latestCompleted.LeagueId, timestamp, timestamp, timestamp);
     }
     backfillLegacyChampions(db);
+    initializeLegacyRosters(db);
   }
 
   current() {

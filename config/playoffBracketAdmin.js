@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {finalFormats} from '../shared/fixtureFormats.js';
-import {playoffMatches,playoffResult,playoffFormat,playoffHasResult,playoffSources,resolvePlayoffProgression,generatePlayoffBracket} from '../shared/playoffBracket.js';
+import {playoffMatches,playoffResult,playoffFormat,playoffHasResult,playoffSources,resolvePlayoffProgression,generatePlayoffBracket,reversePlayoffDrops} from '../shared/playoffBracket.js';
 import {hasTable,resultsChanged} from './matchResultsSchema.js';
 import {refreshSeriesLifecycle,advanceCompletedPlayoffSeries,stageForLeagueMatch} from './seriesLifecycle.js';
 import {markBettingDirty} from '../betting/refreshQueue.js';
@@ -9,7 +9,9 @@ const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status
 const version=raw=>createHash('sha256').update(raw||'unpublished').digest('hex');
 const identity=value=>value==null||value===''?null:Number(value);
 const pathFields=['id','bracket','round','matchNum','winnerTo','winnerToSlot','loserTo','loserToSlot'];
-const shape=bracket=>playoffMatches(bracket).map(match=>pathFields.map(key=>match[key]??null));
+const paths=matches=>matches.map(match=>pathFields.map(key=>match[key]??null));
+const roundPaths=rounds=>rounds.map(round=>[round.round,paths(round.matches)]);
+const shape=bracket=>JSON.stringify([roundPaths(bracket.upperBracket),roundPaths(bracket.lowerBracket),paths(bracket.grandFinals)]);
 const samePair=(a,b,c,d)=>(a===c&&b===d)||(a===d&&b===c);
 
 function validateRoundDueDates(dates,bracket) {
@@ -143,8 +145,13 @@ export function savePlayoffBracket(db,leagueId,{bracketData,revision},audit=()=>
     if(!bracketData||!Array.isArray(bracketData.upperBracket)||!Array.isArray(bracketData.lowerBracket)||!Array.isArray(bracketData.grandFinals))fail('Provide a valid playoff bracket.');
     const bracket=structuredClone(bracketData),matches=playoffMatches(bracket);
     if(!matches.length||matches.length>256||bracket.grandFinals.length!==1)fail('Provide one grand final and a supported bracket structure.');
-    const template=current.playoffBracket||generatePlayoffBracket(current.result);
-    if(JSON.stringify(shape(bracket))!==JSON.stringify(shape(template)))fail('Match paths cannot change after the bracket is generated.');
+    let template=current.playoffBracket;
+    if(!template) {
+      try {template=generatePlayoffBracket(current.result);} catch(error) {fail(error.message);}
+    }
+    const submitted=shape(bracket);
+    if(submitted!==shape(template)&&(current.playoffBracket||submitted!==shape(reversePlayoffDrops(template))))
+      fail('Choose a generated layout before publishing. Published match paths cannot change.');
     const dueDates=validateRoundDueDates(bracket.roundDueDates??current.playoffBracket?.roundDueDates,template);
     if(Object.keys(dueDates).length)bracket.roundDueDates=dueDates;
     else delete bracket.roundDueDates;

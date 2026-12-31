@@ -62,135 +62,149 @@ export function resolvePlayoffProgression(input) {
   return {bracket,errors:[...new Set(errors)]};
 }
 
-export function suggestPlayoffSeeding(input,teams) {
-  const bracket=structuredClone(input);
-  for(const [key,pool]of [['upperBracket','upper'],['lowerBracket','lower']]) {
-    const ranked=teams.filter(team=>team.Bracket===pool).sort((a,b)=>Number(a.Seed)-Number(b.Seed)||Number(a.TeamId)-Number(b.TeamId));
-    let order=[1,2];while(order.length<ranked.length)order=order.flatMap(seed=>[seed,order.length*2+1-seed]);
-    (bracket[key]?.[0]?.matches||[]).forEach((match,index)=>{for(const slot of [1,2]) {
-      const team=ranked[order[index*2+slot-1]-1];match[`team${slot}Id`]=team?.TeamId||null;match[`team${slot}Name`]=team?.TeamName||null;match[`team${slot}Seed`]=team?.Seed||null;
-    }});
+// Only slots without a feeder are editable. They can include a later-round
+// bye or just one side of a lower match receiving an upper loss.
+export function playoffStartingSlots(bracket) {
+  const sources = playoffSources(bracket);
+  return playoffMatches(bracket).flatMap(match => [1,2]
+    .filter(slot => !sources.has(`${match.id}:${slot}`))
+    .map(slot => ({match,slot})));
+}
+
+function seededDraw(count, minimum = 1) {
+  let order = [1];
+  while (order.length < Math.max(count, minimum)) {
+    order = order.flatMap(seed => [seed, order.length * 2 + 1 - seed]);
+  }
+  return order.map(seed => seed <= count ? {seed} : null);
+}
+
+const pairs = entries => Array.from({length: entries.length / 2}, (_,i) => entries.slice(i*2,i*2+2));
+
+export function playoffSetupProblem(upper, lower) {
+  if (![upper,lower].every(n => Number.isSafeInteger(n) && n >= 0)) return 'Choose whole numbers of upper and lower teams.';
+  if (upper < 2 || upper + lower < 3) return 'Playoffs need at least two upper teams and three teams in total.';
+  if (2 * upper + lower - 2 > 256) return 'This playoff field exceeds the 256 series limit.';
+  return '';
+}
+
+// Build from the sources for each match. A bye carries its one source
+// forward, so it never creates a game, prediction or elimination.
+function playoffDraw(teams, {firstRoundDrops = false} = {}) {
+  const upper = teams.filter(team => team.Bracket === 'upper').length;
+  const lower = teams.filter(team => team.Bracket === 'lower').length;
+  if (firstRoundDrops && lower !== upper / 2)
+    throw new Error('First-round drops require one lower entrant per upper opening match.');
+  const problem = playoffSetupProblem(upper,lower);
+  if (problem) throw new Error(problem);
+
+  const bracket = {upperBracket:[], lowerBracket:[], grandFinals:[]};
+  const seeds = new Map();
+  function connect(source, target, slot) {
+    if (source.seed) {
+      seeds.set(`${target.id}:${slot}`,source.seed);
+    } else if (source.loser) {
+      source.match.loserTo = target.id;
+      if (slot !== 2) source.match.loserToSlot = slot;
+      target.isDropRound = true;
+      target.dropSourceRound = source.match.round;
+    } else {
+      source.match.winnerTo = target.id;
+      source.match.winnerToSlot = slot;
+    }
+  }
+
+  function playRound(kind, pairings) {
+    const rounds = bracket[kind+'Bracket'], round = rounds.length+1, matches = [];
+    const winners = pairings.map(([a,b]) => {
+      if (!a || !b) return a || b;
+      const matchNum = matches.length+1;
+      const match = {
+        id:`${kind === 'upper' ? 'ub' : 'lb'}-r${round}-m${matchNum}`,
+        bracket:kind, round, matchNum,
+        team1Id:null, team1Name:null, team2Id:null, team2Name:null,
+        team1Score:0, team2Score:0, seriesId:null, loserTo:null,
+      };
+      if (kind === 'lower') match.isDropRound = false;
+      connect(a,match,1);
+      connect(b,match,2);
+      matches.push(match);
+      return {match};
+    });
+    if (matches.length) rounds.push({round,matches});
+    return winners;
+  }
+
+  let top = seededDraw(upper);
+  const drops = [];
+  while (top.length > 1) {
+    top = playRound('upper',pairs(top));
+    const losses = top.map(entry => entry.match ? {match:entry.match,loser:true} : null);
+    // Alternate sides so a team's previous opponent takes the other lower path.
+    if (drops.length % 2 === 1) losses.reverse();
+    drops.push(losses);
+  }
+
+  // With many upper byes, each next-round match has at most one opening
+  // loser. Use one lower path per such match (e.g. Season 7's six upper teams).
+  const opening = drops[0];
+  if (opening.filter(Boolean).length <= opening.length / 2) {
+    drops[0] = pairs(opening).map(([a,b]) => a || b);
+  }
+  const paths = drops[0].length;
+  let bottom = seededDraw(lower,paths);
+  // Play as many lower preliminaries as needed before the first upper losses.
+  while (bottom.length > paths) bottom = playRound('lower',pairs(bottom));
+  for (const losses of drops) {
+    if (bottom.length > losses.length) bottom = playRound('lower',pairs(bottom));
+    bottom = playRound('lower',losses.map((loss,i) => [bottom[i],loss]));
+  }
+
+  const final = {id:'gf-m1',bracket:'grand',round:1,team1Id:null,team2Id:null,team1Score:0,team2Score:0,seriesId:null};
+  connect(top[0],final,1);
+  connect(bottom[0],final,2);
+  bracket.grandFinals.push(final);
+  return {bracket,seeds};
+}
+
+// Reverse whole destinations, including the side of the match. Two upper
+// losses can feed opposite sides of the same lower match.
+export function reversePlayoffDrops(input) {
+  const bracket = structuredClone(input);
+  for (const {matches} of bracket.upperBracket) {
+    const drops = matches.map(match => [match.loserTo,match.loserToSlot]).reverse();
+    matches.forEach((match,i) => {
+      const [target,slot] = drops[i];
+      match.loserTo = target;
+      if (slot) match.loserToSlot = slot;
+      else delete match.loserToSlot;
+    });
   }
   return bracket;
 }
 
-export const generatePlayoffBracket = (teams) => {
-  const ubTeams = teams.filter((team) => team.Bracket === 'upper');
-  const lbTeams = teams.filter((team) => team.Bracket === 'lower');
-  const ubCount = ubTeams.length;
-  const lbStartCount = lbTeams.length;
-  if(ubCount<2||!Number.isInteger(Math.log2(ubCount))||![ubCount,ubCount*2].includes(lbStartCount))
-    throw new Error('Bracket setup needs a power-of-two upper pool and a lower pool of the same size or twice that size.');
-  const ubRounds = Math.log2(ubCount);
-  const equalStartingBrackets = ubCount === lbStartCount;
-  const firstDropRound = equalStartingBrackets ? 2 : 3;
-  const lbRounds = firstDropRound + ((ubRounds - 1) * 2);
+export function generatePlayoffBracket(teams,options) {
+  const {bracket} = playoffDraw(teams,options);
+  return options?.mirrorUpperDrops ? reversePlayoffDrops(bracket) : bracket;
+}
 
-  const structure = {
-    upperBracket: [],
-    lowerBracket: [],
-    grandFinals: []
-  };
-
-  for (let round = 1; round <= ubRounds; round++) {
-    const matchCount = ubCount / Math.pow(2, round);
-    const dropRound = firstDropRound + ((round - 1) * 2);
-    const matches = [];
-
-    for (let matchNum = 1; matchNum <= matchCount; matchNum++) {
-      // Alternate sides so the previous round's opponent is on the other lower-bracket path.
-      const dropMatch = round % 2 === 0 ? matchCount + 1 - matchNum : matchNum;
-      matches.push({
-        id: `ub-r${round}-m${matchNum}`,
-        bracket: 'upper',
-        round,
-        matchNum,
-        team1Id: null,
-        team1Name: null,
-        team2Id: null,
-        team2Name: null,
-        loserTo: `lb-r${dropRound}-m${dropMatch}`,
-        winnerTo: round < ubRounds
-          ? `ub-r${round + 1}-m${Math.ceil(matchNum / 2)}`
-          : 'gf-m1',
-        winnerToSlot: matchNum % 2 === 1 ? 1 : 2,
-        team1Score: 0,
-        team2Score: 0,
-        seriesId: null
-      });
-    }
-
-    structure.upperBracket.push({ round, matches });
+export function suggestPlayoffSeeding(input,teams) {
+  const bracket = structuredClone(input);
+  const {seeds} = playoffDraw(teams);
+  const slots = playoffStartingSlots(bracket);
+  const rank = ({match,slot}) => seeds.get(`${match.id}:${slot}`);
+  for (const pool of ['upper','lower']) {
+    const ranked = teams.filter(team => team.Bracket === pool)
+      .sort((a,b) => Number(a.Seed)-Number(b.Seed) || Number(a.TeamId)-Number(b.TeamId));
+    // Higher seeds get the later starts, including uneven lower draws.
+    const starts = slots.filter(({match}) => match.bracket === pool)
+      .sort((a,b) => b.match.round-a.match.round || rank(a)-rank(b));
+    starts.forEach(({match,slot},i) => {
+      match[`team${slot}Id`] = ranked[i]?.TeamId || null;
+      match[`team${slot}Name`] = ranked[i]?.TeamName || null;
+      match[`team${slot}Seed`] = ranked[i]?.Seed || null;
+    });
   }
-
-  let currentMatchCount = lbStartCount / 2;
-
-  for (let round = 1; round <= lbRounds; round++) {
-    const isDropRound = round >= firstDropRound
-      && (round - firstDropRound) % 2 === 0;
-
-    if (round > 1 && !isDropRound) {
-      currentMatchCount /= 2;
-    }
-
-    if (currentMatchCount < 1) break;
-
-    const matches = [];
-    for (let matchNum = 1; matchNum <= currentMatchCount; matchNum++) {
-      const match = {
-        id: `lb-r${round}-m${matchNum}`,
-        bracket: 'lower',
-        round,
-        matchNum,
-        team1Id: null,
-        team1Name: null,
-        team2Id: null,
-        team2Name: null,
-        isDropRound,
-        team1Score: 0,
-        team2Score: 0,
-        loserTo: null,
-        seriesId: null
-      };
-
-      const nextRound = round + 1;
-      if (nextRound > lbRounds) {
-        match.winnerTo = 'gf-m1';
-        match.winnerToSlot = 2;
-      } else {
-        const isNextRoundDrop = nextRound >= firstDropRound
-          && (nextRound - firstDropRound) % 2 === 0;
-
-        if (isNextRoundDrop) {
-          match.winnerTo = `lb-r${nextRound}-m${matchNum}`;
-          match.winnerToSlot = 1;
-        } else {
-          match.winnerTo = `lb-r${nextRound}-m${Math.ceil(matchNum / 2)}`;
-          match.winnerToSlot = matchNum % 2 === 1 ? 1 : 2;
-        }
-      }
-
-      if (isDropRound) {
-        match.dropSourceRound = ((round - firstDropRound) / 2) + 1;
-      }
-
-      matches.push(match);
-    }
-
-    structure.lowerBracket.push({ round, matches });
-  }
-
-  structure.grandFinals.push({
-    id: 'gf-m1',
-    bracket: 'grand',
-    round: 1,
-    team1Id: null,
-    team2Id: null,
-    team1Score: 0,
-    team2Score: 0,
-    seriesId: null
-  });
-
-  return structure;
-};
+  return bracket;
+}
 

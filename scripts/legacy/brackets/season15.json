@@ -1,0 +1,24 @@
+{
+  "leagueId": 16330,
+  "teams": {
+    "M3": 9271354,
+    "Ai Generated Te…": 9395827,
+    "Washed Up from…": 8843324,
+    "Typical Bepinx": 8081301,
+    "Tianamen Squa…": 9402621
+  },
+  "excludedGames": {
+    "7801988955": "UB1.4 likely restart. No kills, last hits or XP.",
+    "7813762324": "UBSF1 likely restart. No kills, last hits or XP.",
+    "7823137214": "LB3.1 likely restart. No kills, last hits or XP.",
+    "7848165833": "UBF likely restart. No kills, last hits or XP."
+  },
+  "sheetScores": {
+    "LB1.4": {
+      "teamIds": [8081301, 9402621],
+      "matchIds": [],
+      "score": [2, 0],
+      "note": "The photo shows Typical Bepinx winning 2–0 and advancing to LB2.4. No games between Typical NA and TSD were found. The TSD mapping is provisional."
+    }
+  }
+}

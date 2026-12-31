@@ -42,6 +42,10 @@ function OfficialSeries({game,result,bracket,label,onSelect,compact}) {
         :<strong>{label}</strong>}
       {showKickoff?<span className="playoff-status">{time} NY</span>
         :status!=='Complete'&&<span className={`playoff-status status-${status.toLowerCase().replaceAll(' ','-')}`}>{status}</span>}
+      {game.sheetNote && <span className="playoff-status" role="note" title={game.sheetNote}
+        aria-label={`Sheet score. ${game.sheetNote}`}>Sheet score</span>}
+      {game.provisionalNote && <span className="playoff-status" role="note" title={game.provisionalNote}
+        aria-label={`Provisional score. ${game.provisionalNote}`}>Provisional score</span>}
     </div>
     {[1,2].map(slot=>{
       const id=game[`team${slot}Id`],name=String(game[`team${slot}Name`]||'TBD'),seed=game[`team${slot}Seed`];

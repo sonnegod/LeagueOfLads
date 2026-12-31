@@ -1,0 +1,21 @@
+{
+  "leagueId": 18089,
+  "teams": {
+    "Ai Generated Blo…": 9395827,
+    "modo fraudito": 9245820
+  },
+  "alternateIds": {
+    "9781672": [8392481],
+    "9792183": [9482230]
+  },
+  "excludedGames": {
+    "8385480601": "LB1.4 appears to have restarted. All ten players finished this 0–0 game at level one with no last hits or XP."
+  },
+  "sheetScores": {
+    "LB1.2": {
+      "matchIds": [8390810331, 8390851487],
+      "score": [1, 2],
+      "note": "Only two games are recorded, one win each. The photo shows Typical Bloosher winning 2–1 and advancing to LB2.1."
+    }
+  }
+}

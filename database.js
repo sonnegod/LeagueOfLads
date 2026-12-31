@@ -2539,6 +2539,8 @@ class DBInstance {
             li.Active,
             li.LeagueId,
             li.LeagueName,
+            (li.Active = 0 AND EXISTS (SELECT 1 FROM PlayoffBracket b
+                WHERE b.LeagueId = li.LeagueId AND b.PlayoffStructure IS NOT NULL)) AS HasArchivedPlayoffs,
             CASE WHEN season.SeasonId IS NOT NULL THEN season.ChampionTeamId
               WHEN li.Active = 0 AND mt.TeamRad = mt.WinnerId THEN mt.TeamRad
                 WHEN li.Active = 0 AND mt.TeamDire = mt.WinnerId THEN mt.TeamDire
